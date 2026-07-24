@@ -380,9 +380,11 @@
   <div class="panel" style="max-width:480px; max-height:82vh; overflow-y:auto; margin:0;">
     <h2>🏛️ Salón de la Fama (esta sala)</h2>
     <p class="hint" style="margin-top:0; text-align:left;">Se acumula mientras esta sala siga abierta, sumando todos los torneos jugados. Si se crea una sala nueva, arranca de cero.</p>
-    <label>👑 Más torneos ganados</label>
+    <div id="hofReigning" style="font-size:12.5px; background:var(--sel-fill); border:1px solid var(--sel-border); border-radius:4px; padding:8px 10px; margin-bottom:12px;"></div>
+    <p class="hint" style="margin-top:0; text-align:left; font-size:10.5px;">🎖️ campeón del último torneo · 🔥 anotador del último torneo · 👑 más campeonatos de siempre · 🍏 más puntos de siempre</p>
+    <label>👑 Top 5 — Más torneos ganados</label>
     <ul class="playerList" id="hofChampionsList"></ul>
-    <label>🍏 Más puntos históricos (comida total)</label>
+    <label>🍏 Top 5 — Más puntos históricos (comida total)</label>
     <ul class="playerList" id="hofPointsList"></ul>
     <div class="row" style="margin-top:10px;"><button id="btnCloseHof" class="ghost">Cerrar</button></div>
   </div>
@@ -414,7 +416,9 @@ let curFood = null, curScores = {1:0,2:0};        // copia local para dibujar (v
 let remoteSnakes = {1:null, 2:null};              // última posición conocida de cada serpiente (propia o del rival)
 let matchOverInfo = null;                          // {winner} una vez que el anfitrión lo declara
 let totalPoints = {};                               // puntos acumulados de torneo, por jugador: {id:{name,color,points}}
-let hallOfFame = {};                                 // histórico de ESTA sala: {id:{name,color,championships,historicalPoints}}
+let hallOfFame = {};                                 // histórico de ESTA sala: {name:{name,color,championships,historicalPoints}}
+let reigningChampionName = null;                     // ganó el ÚLTIMO torneo jugado
+let reigningScorerName = null;                       // sumó más puntos en el ÚLTIMO torneo jugado
 let myLocalSnake = null, myTickTimer = null;       // mi propia simulación local, si estoy jugando
 let lastTickWallClock = null;                      // referencia de tiempo real para no perder pasos
 let chatLog = [];
@@ -563,6 +567,8 @@ function handleHostMessage(msg){
 }
 function badgeFor(name){
   let b = '';
+  if(reigningChampionName===name) b += ' 🎖️';
+  if(reigningScorerName===name) b += ' 🔥';
   const entries = Object.entries(hallOfFame);
   if(entries.length){
     const topChamp = entries.reduce((a,c)=> c[1].championships>a[1].championships ? c : a);
@@ -587,7 +593,7 @@ function updateStartButton(){
 }
 function broadcastLobby(){
   const players = Object.entries(hostConns).map(([id,p])=>({id, name:p.name, color:p.color}));
-  pub('lobby', {players, size: tournamentSize, hallOfFame});
+  pub('lobby', {players, size: tournamentSize, hallOfFame, reigningChampionName, reigningScorerName});
 }
 
 /* ========================= CLIENT: JOIN (step 1: connect + check room) ========================= */
@@ -641,6 +647,8 @@ function handleClientMessage(msg){
     }
   } else if(msg.name === 'lobby'){
     if(msg.data.hallOfFame) hallOfFame = msg.data.hallOfFame;
+    if('reigningChampionName' in msg.data) reigningChampionName = msg.data.reigningChampionName;
+    if('reigningScorerName' in msg.data) reigningScorerName = msg.data.reigningScorerName;
     document.getElementById('clientPlayerList').innerHTML = msg.data.players.map(p=>{
       const mine = p.name===myName ? ' you' : '';
       return '<li><span class="dot" style="background:'+p.color+'"></span><span class="'+mine+'">'+escapeHtml(p.name)+(p.name===myName?' (vos)':'')+badgeFor(p.name)+'</span></li>';
@@ -648,6 +656,8 @@ function handleClientMessage(msg){
     show('screen-lobby-client');
   } else if(msg.name === 'hallOfFame'){
     hallOfFame = msg.data.hallOfFame;
+    reigningChampionName = msg.data.reigningChampionName;
+    reigningScorerName = msg.data.reigningScorerName;
     renderHallOfFame();
   } else if(msg.name === 'bracket' || msg.name === 'showBracket'){
     bracket = msg.data.bracket;
@@ -744,17 +754,28 @@ function renderLeaderboard(){
 function renderHallOfFame(){
   const champList = document.getElementById('hofChampionsList');
   const ptsList = document.getElementById('hofPointsList');
+  const reigningEl = document.getElementById('hofReigning');
   if(!champList || !ptsList) return;
+  if(reigningEl){
+    if(!reigningChampionName && !reigningScorerName){
+      reigningEl.textContent = 'Todavía no se terminó ningún torneo en esta sala.';
+    } else {
+      reigningEl.innerHTML =
+        (reigningChampionName ? '🎖️ Campeón vigente: <b>'+escapeHtml(reigningChampionName)+'</b>' : '') +
+        (reigningChampionName && reigningScorerName ? '<br>' : '') +
+        (reigningScorerName ? '🔥 Anotador vigente: <b>'+escapeHtml(reigningScorerName)+'</b>' : '');
+    }
+  }
   const entries = Object.values(hallOfFame);
   if(entries.length===0){
     champList.innerHTML = '<li style="font-style:italic; color:var(--text-dim);">Todavía no se jugó ningún torneo completo.</li>';
     ptsList.innerHTML = '<li style="font-style:italic; color:var(--text-dim);">Todavía no hay puntos históricos.</li>';
     return;
   }
-  const byChamp = [...entries].sort((a,b)=>b.championships-a.championships);
-  champList.innerHTML = byChamp.map(e=>'<li><span class="dot" style="background:'+e.color+'"></span><span style="flex:1;">'+escapeHtml(e.name)+'</span><b>'+e.championships+' 🏆</b></li>').join('');
-  const byPoints = [...entries].sort((a,b)=>b.historicalPoints-a.historicalPoints);
-  ptsList.innerHTML = byPoints.map(e=>'<li><span class="dot" style="background:'+e.color+'"></span><span style="flex:1;">'+escapeHtml(e.name)+'</span><b>'+e.historicalPoints+' pts</b></li>').join('');
+  const byChamp = [...entries].sort((a,b)=>b.championships-a.championships).slice(0,5);
+  champList.innerHTML = byChamp.map((e,i)=>'<li><span class="dot" style="background:'+e.color+'"></span><span style="flex:1;">'+(i+1)+'. '+escapeHtml(e.name)+'</span><b>'+e.championships+' 🏆</b></li>').join('');
+  const byPoints = [...entries].sort((a,b)=>b.historicalPoints-a.historicalPoints).slice(0,5);
+  ptsList.innerHTML = byPoints.map((e,i)=>'<li><span class="dot" style="background:'+e.color+'"></span><span style="flex:1;">'+(i+1)+'. '+escapeHtml(e.name)+'</span><b>'+e.historicalPoints+' pts</b></li>').join('');
 }
 document.getElementById('tabHof').onclick = () => { renderHallOfFame(); document.getElementById('hofModal').classList.remove('hidden'); };
 document.getElementById('btnCloseHof').onclick = () => { document.getElementById('hofModal').classList.add('hidden'); };
@@ -1112,7 +1133,12 @@ function foldTournamentIntoHallOfFame(winnerEntry){
   });
   if(!hallOfFame[winnerEntry.name]) hallOfFame[winnerEntry.name] = {name:winnerEntry.name, color:winnerEntry.color, championships:0, historicalPoints:0};
   hallOfFame[winnerEntry.name].championships++;
-  pub('hallOfFame', {hallOfFame});
+
+  reigningChampionName = winnerEntry.name;
+  const scorers = Object.values(totalPoints).sort((a,b)=>b.points-a.points);
+  reigningScorerName = (scorers.length && scorers[0].points>0) ? scorers[0].name : null;
+
+  pub('hallOfFame', {hallOfFame, reigningChampionName, reigningScorerName});
   renderHallOfFame();
   postTournamentResultToSheet(winnerEntry);
 }
