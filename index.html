@@ -372,13 +372,13 @@
   </div>
 </div>
 <div class="sheetTabs" id="sheetTabs">
-  <span data-tab="lobby">Lobby</span><span data-tab="bracket">Bracket</span><span data-tab="partida">Partida</span><span id="tabHof" style="cursor:pointer;">Salón de la Fama</span>
+  <span data-tab="lobby">Lobby</span><span data-tab="bracket">Bracket</span><span data-tab="partida">Partida</span><span id="tabHof" style="cursor:pointer;">🏛️ Salón de Fama</span>
 </div>
 <div class="statusbar" id="statusBar">Listo</div>
 
 <div id="hofModal" class="hidden" style="position:fixed; inset:0; background:rgba(20,20,20,.45); z-index:300; align-items:center; justify-content:center;">
   <div class="panel" style="max-width:480px; max-height:82vh; overflow-y:auto; margin:0;">
-    <h2>Salón de la Fama (esta sala)</h2>
+    <h2>🏛️ Salón de la Fama (esta sala)</h2>
     <p class="hint" style="margin-top:0; text-align:left;">Se acumula mientras esta sala siga abierta, sumando todos los torneos jugados. Si se crea una sala nueva, arranca de cero.</p>
     <label>👑 Más torneos ganados</label>
     <ul class="playerList" id="hofChampionsList"></ul>
@@ -398,6 +398,10 @@ const PALETTE = [
   {name:'Índigo', hex:'#4527A0'}
 ];
 const ABLY_API_KEY = 'QDRFNA.SAlXig:FwfbfAxaIhh12U1XMgV1lNPyGCet3f91HU5g1U9UOlM';
+// Pegá acá la URL que te da Google al "Implementar" el Apps Script (termina en /exec).
+// Si la dejás vacía, el Salón de la Fama funciona igual que antes: solo en memoria,
+// mientras la sala esté abierta.
+const SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbxnn38VFMsDMKVdIoqpX6gDHORKSeOththq2sMvdQ6MN6TzLUvKw9L6j9nSEnxc2Mk3/exec';
 
 /* ========================= STATE ========================= */
 let ably=null, channel=null;
@@ -528,6 +532,7 @@ function createRoom(plays, hostName){
     document.getElementById('roomCodeDisplay').textContent = code;
     document.getElementById('neededCount').textContent = tournamentSize;
     renderHostPlayerList(); show('screen-lobby-host'); updateStartButton();
+    fetchHallOfFameFromSheet();
   });
 }
 document.getElementById('btnCopyCode').onclick = () => {
@@ -556,14 +561,14 @@ function handleHostMessage(msg){
     handleAttention(msg.data.from);
   }
 }
-function badgeFor(id){
+function badgeFor(name){
   let b = '';
   const entries = Object.entries(hallOfFame);
   if(entries.length){
     const topChamp = entries.reduce((a,c)=> c[1].championships>a[1].championships ? c : a);
-    if(topChamp[1].championships>0 && topChamp[0]===id) b += ' 👑';
+    if(topChamp[1].championships>0 && topChamp[0]===name) b += ' 👑';
     const topScorer = entries.reduce((a,c)=> c[1].historicalPoints>a[1].historicalPoints ? c : a);
-    if(topScorer[1].historicalPoints>0 && topScorer[0]===id) b += ' 🍏';
+    if(topScorer[1].historicalPoints>0 && topScorer[0]===name) b += ' 🍏';
   }
   return b;
 }
@@ -572,7 +577,7 @@ function renderHostPlayerList(){
   ul.innerHTML = '';
   Object.entries(hostConns).forEach(([id,p])=>{
     const li = document.createElement('li');
-    li.innerHTML = '<span class="dot" style="background:'+p.color+'"></span>' + escapeHtml(p.name) + badgeFor(id);
+    li.innerHTML = '<span class="dot" style="background:'+p.color+'"></span>' + escapeHtml(p.name) + badgeFor(p.name);
     ul.appendChild(li);
   });
   document.getElementById('joinedCount').textContent = Object.keys(hostConns).length;
@@ -638,7 +643,7 @@ function handleClientMessage(msg){
     if(msg.data.hallOfFame) hallOfFame = msg.data.hallOfFame;
     document.getElementById('clientPlayerList').innerHTML = msg.data.players.map(p=>{
       const mine = p.name===myName ? ' you' : '';
-      return '<li><span class="dot" style="background:'+p.color+'"></span><span class="'+mine+'">'+escapeHtml(p.name)+(p.name===myName?' (vos)':'')+badgeFor(p.id)+'</span></li>';
+      return '<li><span class="dot" style="background:'+p.color+'"></span><span class="'+mine+'">'+escapeHtml(p.name)+(p.name===myName?' (vos)':'')+badgeFor(p.name)+'</span></li>';
     }).join('');
     show('screen-lobby-client');
   } else if(msg.name === 'hallOfFame'){
@@ -772,7 +777,7 @@ function slotEl(match, key){
   const p = match[key]; const el = document.createElement('div');
   if(!p){ el.className='slot tbd'; el.textContent='Por definir'; return el; }
   el.className = 'slot' + (match.winner && match.winner.id===p.id ? ' win':'');
-  el.innerHTML = '<span class="dot" style="background:'+p.color+'"></span><span>'+escapeHtml(p.name)+(p.id==='HOST'?' (host)':'')+badgeFor(p.id)+'</span>';
+  el.innerHTML = '<span class="dot" style="background:'+p.color+'"></span><span>'+escapeHtml(p.name)+(p.id==='HOST'?' (host)':'')+badgeFor(p.name)+'</span>';
   return el;
 }
 
@@ -1073,16 +1078,43 @@ function hostShowChampion(winnerEntry){
   pub('champion', {winner: winnerEntry});
   showChampionScreen(winnerEntry, true);
 }
+/* ========================= PERSISTENCIA EN GOOGLE SHEETS (opcional) ========================= */
+async function fetchHallOfFameFromSheet(){
+  if(!SHEET_API_URL) return;
+  try{
+    const res = await fetch(SHEET_API_URL);
+    const rows = await res.json();
+    const merged = {};
+    rows.forEach(r=>{ merged[r.name] = { name:r.name, color:r.color, championships:r.championships, historicalPoints:r.historicalPoints }; });
+    hallOfFame = merged;
+    renderHallOfFame();
+    broadcastLobby();
+  }catch(e){ console.warn('No se pudo leer el Salón de la Fama desde Sheets:', e); }
+}
+async function postTournamentResultToSheet(winnerEntry){
+  if(!SHEET_API_URL) return;
+  const players = Object.values(totalPoints).map(p=>({name:p.name, color:p.color, points:p.points}));
+  if(!players.some(p=>p.name===winnerEntry.name)) players.push({name:winnerEntry.name, color:winnerEntry.color, points:0});
+  try{
+    await fetch(SHEET_API_URL, {
+      method:'POST',
+      headers: {'Content-Type':'text/plain;charset=utf-8'}, // evita el preflight CORS que Apps Script no maneja bien
+      body: JSON.stringify({winnerName: winnerEntry.name, players})
+    });
+  }catch(e){ console.warn('No se pudo guardar el resultado en Sheets:', e); }
+}
+
 function foldTournamentIntoHallOfFame(winnerEntry){
-  Object.entries(totalPoints).forEach(([id,p])=>{
-    if(!hallOfFame[id]) hallOfFame[id] = {name:p.name, color:p.color, championships:0, historicalPoints:0};
-    hallOfFame[id].name = p.name; hallOfFame[id].color = p.color;
-    hallOfFame[id].historicalPoints += p.points;
+  Object.values(totalPoints).forEach(p=>{
+    if(!hallOfFame[p.name]) hallOfFame[p.name] = {name:p.name, color:p.color, championships:0, historicalPoints:0};
+    hallOfFame[p.name].color = p.color;
+    hallOfFame[p.name].historicalPoints += p.points;
   });
-  if(!hallOfFame[winnerEntry.id]) hallOfFame[winnerEntry.id] = {name:winnerEntry.name, color:winnerEntry.color, championships:0, historicalPoints:0};
-  hallOfFame[winnerEntry.id].championships++;
+  if(!hallOfFame[winnerEntry.name]) hallOfFame[winnerEntry.name] = {name:winnerEntry.name, color:winnerEntry.color, championships:0, historicalPoints:0};
+  hallOfFame[winnerEntry.name].championships++;
   pub('hallOfFame', {hallOfFame});
   renderHallOfFame();
+  postTournamentResultToSheet(winnerEntry);
 }
 function showChampionScreen(winnerEntry, canRestart){
   document.getElementById('gameWrap').style.display = 'none';
