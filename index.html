@@ -130,13 +130,18 @@
   .scoreboard{ display:flex; justify-content:space-between; width:100%; max-width:660px; margin-bottom:8px; font-size:13px; font-weight:700;}
   .score-chip{ display:flex; align-items:center; gap:6px; background:var(--header-bg); border:1px solid var(--border); padding:5px 10px; border-radius:2px;}
   .sheetGrid{ display:grid; grid-template-columns:28px 600px; grid-template-rows:22px 400px; border:1px solid var(--border); }
+  .boardWrap{ position:relative; }
+  .gameOverlay{
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    background:rgba(255,255,255,.94); border:1px solid var(--border);
+  }
   .corner{ background:var(--header-bg); border-right:1px solid var(--border); border-bottom:1px solid var(--border); }
   .colHeaders{ display:flex; background:var(--header-bg); border-bottom:1px solid var(--border); }
   .colHeaders div{ width:20px; font-size:8.5px; color:var(--text-dim); text-align:center; line-height:22px; border-right:1px solid var(--border); }
   .rowHeaders{ display:flex; flex-direction:column; background:var(--header-bg); border-right:1px solid var(--border); }
   .rowHeaders div{ height:20px; font-size:8.5px; color:var(--text-dim); text-align:center; line-height:20px; border-bottom:1px solid var(--border); }
   canvas{ display:block; background:#fff; }
-  .msg{ font-size:16px; font-weight:700; margin-top:16px; text-align:center; min-height:20px; }
+  .msg{ font-size:16px; font-weight:700; text-align:center; min-height:20px; }
   .role-badge{ font-size:11px; font-weight:700; text-align:center; margin-bottom:8px; padding:5px 10px; border-radius:3px; display:inline-block; }
   .role-badge.playing{ background:var(--sel-fill); color:var(--excel-green-dark); border:1px solid var(--sel-border); }
   .role-badge.spectating{ background:var(--header-bg); color:var(--text-dim); border:1px solid var(--border); }
@@ -315,14 +320,18 @@
             <div class="score-chip"><span class="dot" id="scoreDot1"></span>J1: <span id="s1">0</span></div>
             <div class="score-chip"><span class="dot" id="scoreDot2"></span>J2: <span id="s2">0</span></div>
           </div>
-          <div class="sheetGrid">
-            <div class="corner"></div>
-            <div class="colHeaders" id="colHeaders"></div>
-            <div class="rowHeaders" id="rowHeaders"></div>
-            <canvas id="board" width="600" height="400"></canvas>
+          <div class="boardWrap">
+            <div class="sheetGrid">
+              <div class="corner"></div>
+              <div class="colHeaders" id="colHeaders"></div>
+              <div class="rowHeaders" id="rowHeaders"></div>
+              <canvas id="board" width="600" height="400"></canvas>
+            </div>
+            <div class="gameOverlay hidden" id="gameOverlay">
+              <div class="msg" id="msg"></div>
+              <div class="row" id="postGameRow"></div>
+            </div>
           </div>
-          <div class="msg" id="msg"></div>
-          <div class="row" style="margin-top:14px;" id="postGameRow"></div>
         </div>
 
         <div class="footer">Conexión en tiempo real vía Ably · funciona desde cualquier red</div>
@@ -361,6 +370,7 @@ let isHost=false, myId=null, myName='', myColor=PALETTE[0].hex;
 let hostConns = {};        // host only: {clientId:{name,color}}
 let tournamentSize = 4;
 let bracket = null, activeMatch = null, gameState = null, hostTickTimer = null;
+let predicted = null, clientTickTimer = null;
 let chatLog = [];
 let pendingCode = '';      // room code being joined (join flow, step1->step2)
 let readyState = {};       // host: {clientId: true}
@@ -576,6 +586,7 @@ function handleClientMessage(msg){
   } else if(msg.name === 'bracket' || msg.name === 'showBracket'){
     bracket = msg.data.bracket; renderBracket(); show('screen-bracket');
     document.getElementById('gameWrap').style.display = 'none';
+    stopClientPrediction();
   } else if(msg.name === 'matchPending'){
     activeMatch = msg.data.match;
     readyDisplay = {p1:false, p2:false};
@@ -590,7 +601,9 @@ function handleClientMessage(msg){
   } else if(msg.name === 'matchStart'){
     activeMatch = msg.data.match; startClientGameView();
   } else if(msg.name === 'state'){
-    gameState = msg.data.state; renderGame();
+    gameState = msg.data.state;
+    reconcilePredicted();
+    renderGame();
   } else if(msg.name === 'chat'){
     chatLog.push(msg.data); renderChat();
   }
@@ -673,6 +686,7 @@ function startReadyScreen(){
   document.getElementById('screen-bracket').classList.add('hidden');
   document.getElementById('gameWrap').style.display = 'none';
   document.getElementById('readyCountdown').textContent = '';
+  stopClientPrediction();
   renderReadyRow();
   show('screen-ready');
   const myPeerId = isHost ? 'HOST' : myId;
@@ -740,11 +754,20 @@ function spawnFood(snakes){
   return {x,y};
 }
 function opposite(a,b){ return (a==='up'&&b==='down')||(a==='down'&&b==='up')||(a==='left'&&b==='right')||(a==='right'&&b==='left'); }
+function myPeerIdNow(){ return isHost ? 'HOST' : myId; }
+function myRoleNum(){
+  if(!activeMatch) return 0;
+  const id = myPeerIdNow();
+  if(activeMatch.p1.id===id) return 1;
+  if(activeMatch.p2.id===id) return 2;
+  return 0;
+}
 
 function startHostGameView(){
   document.getElementById('screen-ready').classList.add('hidden');
   document.getElementById('screen-bracket').classList.add('hidden');
   document.getElementById('gameWrap').style.display = 'flex';
+  document.getElementById('gameOverlay').classList.add('hidden');
   setActiveSheetTab('partida'); renderRoleBadge(); renderScoreDots(); renderGame();
   if(hostTickTimer) clearInterval(hostTickTimer);
   hostTickTimer = setInterval(hostTick, TICK_MS);
@@ -753,7 +776,27 @@ function startClientGameView(){
   document.getElementById('screen-ready').classList.add('hidden');
   document.getElementById('screen-bracket').classList.add('hidden');
   document.getElementById('gameWrap').style.display = 'flex';
+  document.getElementById('gameOverlay').classList.add('hidden');
   setActiveSheetTab('partida'); renderRoleBadge(); renderScoreDots();
+  predicted = null;
+  if(clientTickTimer) clearInterval(clientTickTimer);
+  if(myRoleNum() > 0){
+    clientTickTimer = setInterval(clientPredictTick, TICK_MS);
+  }
+}
+function reconcilePredicted(){
+  if(!gameState) return;
+  if(myRoleNum() === 0){ predicted = null; return; } // spectators don't need prediction
+  predicted = JSON.parse(JSON.stringify(gameState));
+}
+function clientPredictTick(){
+  if(!predicted || predicted.over) return;
+  advanceGame(predicted);
+  renderGame();
+}
+function stopClientPrediction(){
+  if(clientTickTimer) clearInterval(clientTickTimer);
+  clientTickTimer = null; predicted = null;
 }
 function renderScoreDots(){
   document.getElementById('scoreDot1').style.background = activeMatch.p1.color;
@@ -769,9 +812,8 @@ function renderRoleBadge(){
     : '<div class="role-badge spectating">MIRANDO EN VIVO</div>';
 }
 
-function hostTick(){
-  if(!gameState || gameState.over) return;
-  const s1 = gameState.snakes[1], s2 = gameState.snakes[2];
+function advanceGame(state){
+  const s1 = state.snakes[1], s2 = state.snakes[2];
   if(!opposite(s1.dir, s1.pending)) s1.dir = s1.pending;
   if(!opposite(s2.dir, s2.pending)) s2.dir = s2.pending;
   const moves = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
@@ -783,20 +825,24 @@ function hostTick(){
     if(otherBody.some(p=>p.x===h.x&&p.y===h.y)) return true;
     return false;
   };
-  const s1Grows = h1.x===gameState.food.x && h1.y===gameState.food.y;
-  const s2Grows = h2.x===gameState.food.x && h2.y===gameState.food.y;
+  const s1Grows = h1.x===state.food.x && h1.y===state.food.y;
+  const s2Grows = h2.x===state.food.x && h2.y===state.food.y;
   const bodyForCheck = (s,g) => g ? s.body : s.body.slice(0,-1);
   let s1Dead = s1.alive && dies(h1, bodyForCheck(s2,s2Grows), bodyForCheck(s1,s1Grows));
   let s2Dead = s2.alive && dies(h2, bodyForCheck(s1,s1Grows), bodyForCheck(s2,s2Grows));
   if(h1.x===h2.x && h1.y===h2.y){ s1Dead=true; s2Dead=true; }
   if(s1.alive){ if(s1Dead) s1.alive=false; else { s1.body.unshift(h1); if(s1Grows) s1.score++; else s1.body.pop(); } }
   if(s2.alive){ if(s2Dead) s2.alive=false; else { s2.body.unshift(h2); if(s2Grows) s2.score++; else s2.body.pop(); } }
-  if(s1Grows || s2Grows) gameState.food = spawnFood({1:s1,2:s2});
+  if(s1Grows || s2Grows) state.food = spawnFood({1:s1,2:s2});
   if(!s1.alive || !s2.alive){
-    gameState.over = true;
-    gameState.winner = (!s1.alive && !s2.alive) ? 'draw' : (!s1.alive ? 2 : 1);
-    clearInterval(hostTickTimer); finishMatch();
+    state.over = true;
+    state.winner = (!s1.alive && !s2.alive) ? 'draw' : (!s1.alive ? 2 : 1);
   }
+}
+function hostTick(){
+  if(!gameState || gameState.over) return;
+  advanceGame(gameState);
+  if(gameState.over){ clearInterval(hostTickTimer); finishMatch(); }
   renderGame();
   pub('state', {state: gameState});
 }
@@ -827,22 +873,25 @@ function renderGame(){
   for(let x=0;x<=COLS;x++){ ctx.beginPath(); ctx.moveTo(x*CELL+.5,0); ctx.lineTo(x*CELL+.5,ROWS*CELL); ctx.stroke(); }
   for(let y=0;y<=ROWS;y++){ ctx.beginPath(); ctx.moveTo(0,y*CELL+.5); ctx.lineTo(COLS*CELL,y*CELL+.5); ctx.stroke(); }
   if(!gameState) return;
+  const displayState = (!isHost && predicted) ? predicted : gameState;
 
-  const fx=gameState.food.x*CELL, fy=gameState.food.y*CELL;
+  const fx=displayState.food.x*CELL, fy=displayState.food.y*CELL;
   ctx.fillStyle = '#fff2ab'; ctx.fillRect(fx+1,fy+1,CELL-2,CELL-2);
   ctx.strokeStyle = '#e0c34a'; ctx.strokeRect(fx+1,fy+1,CELL-2,CELL-2);
 
-  drawSnake(ctx, gameState.snakes[1], activeMatch.p1.color);
-  drawSnake(ctx, gameState.snakes[2], activeMatch.p2.color);
+  drawSnake(ctx, displayState.snakes[1], activeMatch.p1.color);
+  drawSnake(ctx, displayState.snakes[2], activeMatch.p2.color);
 
-  document.getElementById('s1').textContent = gameState.snakes[1].score;
-  document.getElementById('s2').textContent = gameState.snakes[2].score;
+  document.getElementById('s1').textContent = displayState.snakes[1].score;
+  document.getElementById('s2').textContent = displayState.snakes[2].score;
   document.getElementById('statusBar').textContent =
-    'Listo   ' + activeMatch.p1.name + ': ' + gameState.snakes[1].score + '   ' + activeMatch.p2.name + ': ' + gameState.snakes[2].score;
+    'Listo   ' + activeMatch.p1.name + ': ' + displayState.snakes[1].score + '   ' + activeMatch.p2.name + ': ' + displayState.snakes[2].score;
 
   const msg = document.getElementById('msg'); const postRow = document.getElementById('postGameRow');
+  const overlay = document.getElementById('gameOverlay');
   postRow.innerHTML = '';
   if(gameState.over){
+    overlay.classList.remove('hidden');
     if(gameState.winner==='draw'){ msg.textContent='EMPATE'; msg.style.color='#b3261e'; }
     else{
       const wName = gameState.winner===1 ? activeMatch.p1.name : activeMatch.p2.name;
@@ -867,7 +916,7 @@ function renderGame(){
         postRow.appendChild(btn);
       }
     }
-  } else { msg.textContent = ''; }
+  } else { overlay.classList.add('hidden'); msg.textContent = ''; }
 }
 function isFinalMatch(match){
   if(!bracket) return false;
@@ -879,6 +928,7 @@ function hostShowChampion(winnerEntry){
 }
 function showChampionScreen(winnerEntry, canRestart){
   document.getElementById('gameWrap').style.display = 'none';
+  stopClientPrediction();
   document.getElementById('screen-bracket').classList.add('hidden');
   document.getElementById('screen-ready').classList.add('hidden');
   document.getElementById('championName').textContent = winnerEntry.name;
@@ -907,11 +957,13 @@ window.addEventListener('keydown', (e) => {
   if(!dir || !activeMatch || !gameState || gameState.over) return;
   e.preventDefault();
   const myPeerId = isHost ? 'HOST' : myId;
+  const role = myRoleNum();
+  if(role === 0) return;
   if(isHost){
-    if(activeMatch.p1.id===myPeerId) gameState.snakes[1].pending = dir;
-    else if(activeMatch.p2.id===myPeerId) gameState.snakes[2].pending = dir;
+    gameState.snakes[role].pending = dir;
   } else {
-    if(activeMatch.p1.id===myPeerId || activeMatch.p2.id===myPeerId) pub('input', {dir});
+    if(predicted && !predicted.over) predicted.snakes[role].pending = dir;
+    pub('input', {dir});
   }
 });
 
