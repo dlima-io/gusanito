@@ -337,7 +337,7 @@
           </div>
         </div>
 
-        <div class="footer">Conexión en tiempo real vía Ably · funciona desde cualquier red</div>
+        <div class="footer">.</div>
       </div>
     </div>
   </div>
@@ -378,6 +378,7 @@ let curFood = null, curScores = {1:0,2:0};        // copia local para dibujar (v
 let remoteSnakes = {1:null, 2:null};              // última posición conocida de cada serpiente (propia o del rival)
 let matchOverInfo = null;                          // {winner} una vez que el anfitrión lo declara
 let myLocalSnake = null, myTickTimer = null;       // mi propia simulación local, si estoy jugando
+let lastTickWallClock = null;                      // referencia de tiempo real para no perder pasos
 let chatLog = [];
 let pendingCode = '';      // room code being joined (join flow, step1->step2)
 let readyState = {};       // host: {clientId: true}
@@ -794,12 +795,13 @@ function beginLocalMatchView(match, food){
   const role = myRoleNum();
   if(role > 0){
     myLocalSnake = freshRoleSnake(role);
+    lastTickWallClock = Date.now();
     myTickTimer = setInterval(localSnakeTick, TICK_MS);
   }
 }
 function stopMyLocalTick(){
   if(myTickTimer) clearInterval(myTickTimer);
-  myTickTimer = null; myLocalSnake = null;
+  myTickTimer = null; myLocalSnake = null; lastTickWallClock = null;
 }
 function renderScoreDots(){
   document.getElementById('scoreDot1').style.background = activeMatch.p1.color;
@@ -818,8 +820,25 @@ function renderRoleBadge(){
 // Tick local: SOLO mueve mi propia serpiente. La pared y mi propio cuerpo los
 // reviso yo mismo (no dependen de nadie más). Los choques CONTRA el rival los
 // resuelve el anfitrión, para que el resultado nunca quede contradictorio.
+//
+// El temporizador del navegador (setInterval) no siempre llama exactamente
+// cada TICK_MS — si se retrasa un poco (carga del equipo, pestaña ocupada,
+// etc.), en vez de perder ese paso, se recupera avanzando varios pasos de
+// una vez para que la velocidad real coincida con el tiempo real transcurrido.
 function localSnakeTick(){
-  if(!myLocalSnake || !myLocalSnake.alive || matchOverInfo) return;
+  if(!myLocalSnake || !myLocalSnake.alive || matchOverInfo){ lastTickWallClock = null; return; }
+  const now = Date.now();
+  if(lastTickWallClock === null) lastTickWallClock = now;
+  let steps = Math.floor((now - lastTickWallClock) / TICK_MS);
+  if(steps < 1) steps = 1;
+  if(steps > 5) steps = 5; // tope de seguridad (evita saltos gigantes tras una pausa muy larga)
+  lastTickWallClock += steps * TICK_MS;
+  for(let i=0; i<steps; i++){
+    stepOnce();
+    if(!myLocalSnake || !myLocalSnake.alive) break;
+  }
+}
+function stepOnce(){
   const role = myRoleNum();
   if(!opposite(myLocalSnake.dir, myLocalSnake.pending)) myLocalSnake.dir = myLocalSnake.pending;
   const moves = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
