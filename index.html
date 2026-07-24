@@ -3,251 +3,416 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Gusanito Torneo</title>
+<title>Libro1 - Excel</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Segoe+UI:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
 <style>
   :root{
-    --bg:#0b0f14; --panel:#121924; --line:#1e2a38;
-    --p1:#39ff9c; --p1-dim:#0d3d29;
-    --p2:#ff3b6b; --p2-dim:#4a0d20;
-    --food:#ffd23f; --ink:#d7e3ea; --ink-dim:#6c8299;
+    --excel-green:#217346; --excel-green-dark:#14512f; --header-bg:#f3f2f1;
+    --border:#c7cdd1; --grid-line:#e2e6e9; --text:#1b1b1b; --text-dim:#5b6167;
+    --sel-border:#107c41; --sel-fill:#e5f3ea;
+    --food:#fff2ab; --food-border:#e0c34a;
   }
   *{box-sizing:border-box;}
+  html,body{ height:100%; }
   body{
-    margin:0; min-height:100vh;
-    background:
-      radial-gradient(circle at 20% -10%, #142132 0%, transparent 45%),
-      radial-gradient(circle at 90% 110%, #1a1030 0%, transparent 45%),
-      var(--bg);
-    color:var(--ink); font-family:'Space Mono', monospace;
-    display:flex; flex-direction:column; align-items:center;
-    padding:24px 16px 60px;
+    margin:0; background:#fff; color:var(--text);
+    font-family:'Segoe UI', 'Calibri', Arial, sans-serif;
+    display:flex; flex-direction:column;
   }
-  h1{
-    font-family:'Press Start 2P', monospace;
-    font-size:clamp(16px,3vw,24px); letter-spacing:1px;
-    margin:6px 0 4px; text-align:center;
-  }
-  h1 span{color:var(--p1);} h1 span.b{color:var(--p2);}
-  .sub{color:var(--ink-dim); font-size:12px; margin-bottom:22px; text-align:center; max-width:520px; line-height:1.6;}
-  .panel{
-    background:var(--panel); border:1px solid var(--line); border-radius:10px;
-    padding:22px; width:100%; max-width:560px; margin-bottom:16px;
-  }
-  .panel h2{ font-family:'Press Start 2P', monospace; font-size:12px; margin:0 0 16px; }
-  .row{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px;}
-  button{
-    font-family:'Space Mono', monospace; font-weight:700;
-    background:var(--p1); color:#04140c; border:none;
-    padding:11px 18px; border-radius:6px; cursor:pointer; font-size:13px;
-    letter-spacing:.5px; transition:transform .1s ease, box-shadow .2s ease;
-  }
-  button:hover{ transform:translateY(-1px); box-shadow:0 4px 14px rgba(57,255,156,.25); }
-  button.secondary{ background:transparent; color:var(--p2); border:1px solid var(--p2); }
-  button.secondary:hover{ box-shadow:0 4px 14px rgba(255,59,107,.2); }
-  button.ghost{ background:transparent; color:var(--ink-dim); border:1px solid var(--line); }
-  button:disabled{ opacity:.35; cursor:not-allowed; transform:none; box-shadow:none; }
-  input[type=text]{
-    width:100%; background:#0a0f16; border:1px solid var(--line); color:var(--ink);
-    font-family:'Space Mono', monospace; font-size:14px; border-radius:6px; padding:11px;
-  }
-  label{ font-size:11px; color:var(--ink-dim); display:block; margin:10px 0 4px; }
-  .status{ font-size:12px; color:var(--ink-dim); margin-top:8px; min-height:16px; }
-  .status.ok{ color:var(--p1); } .status.warn{ color:var(--food); }
-  .sizes{ display:flex; gap:10px; }
-  .sizeBtn{
-    flex:1; padding:16px 8px; text-align:center; border:1px solid var(--line);
-    border-radius:8px; cursor:pointer; background:#0a0f16;
-  }
-  .sizeBtn b{ display:block; font-family:'Press Start 2P',monospace; font-size:18px; color:var(--ink); }
-  .sizeBtn span{ font-size:10px; color:var(--ink-dim); }
-  .sizeBtn.active{ border-color:var(--p1); box-shadow:0 0 0 1px var(--p1) inset; }
-  .sizeBtn.active b{ color:var(--p1); }
-  .roomCode{
-    font-family:'Press Start 2P', monospace; font-size:26px; letter-spacing:3px;
-    color:var(--p1); text-align:center; background:#0a0f16; border:1px dashed var(--p1);
-    border-radius:8px; padding:16px; margin:10px 0;
-  }
-  .playerList{ list-style:none; padding:0; margin:8px 0; }
-  .playerList li{
-    display:flex; align-items:center; gap:8px; padding:8px 10px; margin-bottom:6px;
-    background:#0a0f16; border:1px solid var(--line); border-radius:6px; font-size:13px;
-  }
-  .dot{ width:8px; height:8px; border-radius:50%; background:var(--p1); flex-shrink:0; }
-  .you{ color:var(--food); }
+  /* ---- fake excel chrome ---- */
+  .titlebar{ width:100%; background:var(--excel-green); color:#fff; font-size:13px; padding:6px 14px; display:flex; align-items:center; gap:8px; flex-shrink:0;}
+  .titlebar .icon{ width:16px; height:16px; background:#fff; border-radius:2px; opacity:.9;}
+  .ribbon{ width:100%; background:#fff; border-bottom:1px solid var(--border); flex-shrink:0;}
+  .ribbon-tabs{ display:flex; gap:18px; font-size:12.5px; padding:6px 16px 0; color:var(--text-dim); border-bottom:1px solid var(--border);}
+  .ribbon-tabs span{ padding:6px 2px; cursor:default; }
+  .ribbon-tabs span.active{ color:var(--excel-green-dark); font-weight:600; border-bottom:2px solid var(--excel-green); }
+  .ribbon-tools{ display:flex; gap:16px; padding:8px 16px; align-items:center; flex-wrap:wrap; }
+  .tool-group{ display:flex; gap:6px; align-items:center; padding-right:14px; border-right:1px solid var(--border); }
+  .tool-group:last-child{ border-right:none; }
+  .fakebtn{ width:26px; height:24px; background:var(--header-bg); border:1px solid var(--border); border-radius:3px; }
+  .formulabar{ width:100%; display:flex; align-items:center; border-bottom:1px solid var(--border); background:#fff; flex-shrink:0;}
+  .namebox{ width:90px; padding:5px 8px; border-right:1px solid var(--border); font-size:12px; color:var(--text-dim);}
+  .fx{ width:26px; text-align:center; color:var(--text-dim); border-right:1px solid var(--border); font-style:italic; font-size:13px;}
+  .formulatext{ flex:1; padding:5px 10px; font-size:12.5px; color:var(--text-dim); font-family:'Consolas',monospace;}
 
-  #screen-home, #screen-hostsetup, #screen-lobby-host, #screen-join, #screen-lobby-client{ width:100%; max-width:560px; display:flex; flex-direction:column; align-items:center;}
+  /* ---- global sheet ruler + grid ---- */
+  .colRulerGlobal{ display:flex; background:var(--header-bg); border-bottom:1px solid var(--border); flex-shrink:0; padding-left:26px; }
+  .colRulerGlobal div{ flex:1; font-size:9px; color:var(--text-dim); text-align:center; line-height:19px; border-right:1px solid var(--border); min-width:24px;}
+  .sheetBody{ display:flex; flex:1; min-height:0; }
+  .rowRulerGlobal{ width:26px; flex-shrink:0; background:var(--header-bg); border-right:1px solid var(--border); }
+  .rowRulerGlobal div{ height:20px; font-size:9px; color:var(--text-dim); text-align:center; line-height:20px; border-bottom:1px solid var(--border); }
+  .sheetCanvas{
+    flex:1; min-width:0;
+    background-image:
+      repeating-linear-gradient(to right, transparent 0, transparent 63px, var(--grid-line) 63px, var(--grid-line) 64px),
+      repeating-linear-gradient(to bottom, transparent 0, transparent 19px, var(--grid-line) 19px, var(--grid-line) 20px);
+  }
+  .workspace{ display:flex; align-items:flex-start; }
+  .mainCol{ flex:1; min-width:0; padding:18px 18px 40px; }
+  .chatCol{
+    width:230px; flex-shrink:0; background:#fff; border-left:2px solid var(--border);
+    min-height:520px; display:flex; flex-direction:column; margin-top:18px; margin-right:18px;
+  }
+  @media (max-width: 880px){
+    .workspace{ flex-direction:column; }
+    .chatCol{ width:auto; margin:0 18px 18px; min-height:220px; }
+  }
+
+  h1.gone{ display:none; }
+  .panel{ background:#fff; border:1px solid var(--border); border-radius:2px; padding:22px; width:100%; max-width:520px; margin:0 auto 16px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .panel h2{ font-size:14px; margin:0 0 16px; color:var(--excel-green-dark); font-weight:700; }
+  .sub{ color:var(--text-dim); font-size:12.5px; text-align:center; max-width:520px; margin:0 auto 16px; line-height:1.6;}
+  .row{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  button{ font-family:inherit; font-weight:600; background:var(--excel-green); color:#fff; border:none; padding:9px 16px; border-radius:3px; cursor:pointer; font-size:13px; }
+  button:hover{ background:var(--excel-green-dark); }
+  button.secondary{ background:#fff; color:var(--excel-green-dark); border:1px solid var(--excel-green); }
+  button.secondary:hover{ background:var(--sel-fill); }
+  button.ghost{ background:#fff; color:var(--text-dim); border:1px solid var(--border); }
+  button:disabled{ opacity:.4; cursor:not-allowed; }
+  input[type=text]{ width:100%; border:1px solid var(--border); color:var(--text); font-family:inherit; font-size:14px; border-radius:2px; padding:9px; background:#fff; }
+  input[type=text]:focus{ outline:2px solid var(--sel-border); }
+  label{ font-size:12px; color:var(--text-dim); display:block; margin:10px 0 4px; }
+  .status{ font-size:12px; color:var(--text-dim); margin-top:8px; min-height:16px; }
+  .status.ok{ color:var(--excel-green-dark); font-weight:600; } .status.warn{ color:#b3261e; }
+  .sizes{ display:flex; gap:10px; }
+  .sizeBtn{ flex:1; padding:14px 8px; text-align:center; border:1px solid var(--border); border-radius:3px; cursor:pointer; background:var(--header-bg); }
+  .sizeBtn b{ display:block; font-size:20px; color:var(--text); }
+  .sizeBtn span{ font-size:10px; color:var(--text-dim); }
+  .sizeBtn.active{ border-color:var(--sel-border); background:var(--sel-fill); }
+  .sizeBtn.active b{ color:var(--excel-green-dark); }
+  .roomCode{ font-family:'Consolas',monospace; font-size:24px; letter-spacing:3px; font-weight:700; color:var(--excel-green-dark); text-align:center; background:var(--sel-fill); border:1px dashed var(--sel-border); border-radius:3px; padding:14px; margin:10px 0; }
+  .playerList{ list-style:none; padding:0; margin:8px 0; }
+  .playerList li{ display:flex; align-items:center; gap:8px; padding:7px 10px; margin-bottom:5px; background:var(--header-bg); border:1px solid var(--border); border-radius:2px; font-size:13px; }
+  .dot{ width:12px; height:12px; border-radius:2px; flex-shrink:0; border:1px solid rgba(0,0,0,.2); }
+  .you{ font-weight:700; }
+
+  .colorPicker{ display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 4px; }
+  .swatch{ width:28px; height:28px; border-radius:3px; cursor:pointer; border:2px solid transparent; position:relative;}
+  .swatch.selected{ border-color:#1b1b1b; box-shadow:0 0 0 2px #fff inset; }
+  .swatch.taken{ opacity:.2; cursor:not-allowed; }
+  .swatch.taken::after{ content:'✕'; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#000; font-size:13px; }
+
+  #screen-home,#screen-hostsetup,#screen-lobby-host,#screen-join,#screen-join-color,#screen-lobby-client,#screen-ready{ width:100%; display:flex; flex-direction:column; align-items:center;}
   .hidden{ display:none !important; }
 
   /* bracket */
-  #bracketWrap{ width:100%; max-width:900px; overflow-x:auto; padding:10px 0 20px; }
-  .bracket{ display:flex; gap:34px; min-width:max-content; padding:6px; }
-  .round{ display:flex; flex-direction:column; justify-content:space-around; gap:18px; min-width:190px; }
-  .round-title{ font-family:'Press Start 2P',monospace; font-size:10px; color:var(--ink-dim); text-align:center; margin-bottom:6px;}
-  .match{
-    background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px;
-    font-size:12px;
-  }
-  .match.active{ border-color:var(--food); box-shadow:0 0 14px rgba(255,210,63,.2); }
-  .slot{ display:flex; justify-content:space-between; padding:6px 8px; border-radius:4px; margin-bottom:4px; background:#0a0f16;}
-  .slot.win{ background:var(--p1-dim); color:var(--p1); font-weight:700; }
-  .slot.tbd{ color:var(--ink-dim); font-style:italic; }
-  .match button{ width:100%; margin-top:4px; font-size:11px; padding:8px; }
+  #bracketWrap{ width:100%; max-width:960px; overflow-x:auto; padding:10px 0 20px; margin:0 auto; }
+  .bracket{ display:flex; gap:30px; min-width:max-content; padding:6px; }
+  .round{ display:flex; flex-direction:column; justify-content:space-around; gap:16px; min-width:190px; }
+  .round-title{ font-size:11px; font-weight:700; color:var(--excel-green-dark); text-align:center; margin-bottom:6px;}
+  .match{ background:#fff; border:1px solid var(--border); border-radius:3px; padding:10px; font-size:12.5px; }
+  .match.active{ border-color:var(--sel-border); box-shadow:0 0 0 1px var(--sel-border) inset; }
+  .slot{ display:flex; justify-content:space-between; align-items:center; padding:6px 8px; border-radius:2px; margin-bottom:4px; background:var(--header-bg); gap:6px;}
+  .slot.win{ background:var(--sel-fill); color:var(--excel-green-dark); font-weight:700; }
+  .slot.tbd{ color:var(--text-dim); font-style:italic; }
+  .slot .dot{ width:10px; height:10px; }
+  .match button{ width:100%; margin-top:4px; font-size:11.5px; padding:7px; }
+
+  /* ready / countdown */
+  .readyRow{ display:flex; align-items:center; justify-content:center; gap:18px; margin:14px 0; }
+  .readyCard{ border:1px solid var(--border); border-radius:4px; padding:12px 16px; min-width:130px; text-align:center; background:var(--header-bg); }
+  .readyCard.isready{ background:var(--sel-fill); border-color:var(--sel-border); }
+  .readyCard .nm{ font-weight:700; font-size:13px; margin-top:6px; }
+  .readyCard .tick{ font-size:20px; }
+  .vs{ font-size:12px; color:var(--text-dim); font-weight:700; }
+  #readyCountdown{ font-size:52px; font-weight:800; color:var(--excel-green-dark); min-height:64px; text-align:center; }
 
   /* game */
-  #gameWrap{ display:none; flex-direction:column; align-items:center; }
-  .scoreboard{ display:flex; justify-content:space-between; width:100%; max-width:600px; margin-bottom:10px; font-family:'Press Start 2P', monospace; font-size:12px;}
-  .score-p1{color:var(--p1);} .score-p2{color:var(--p2);}
-  #boardBorder{ border:2px solid var(--line); border-radius:8px; box-shadow:0 0 0 6px #0a0f16, 0 20px 50px rgba(0,0,0,.5); }
-  canvas{ display:block; background:#0a0f16; image-rendering:pixelated; }
-  .msg{ font-family:'Press Start 2P', monospace; font-size:14px; margin-top:18px; text-align:center; min-height:20px; }
-  .role-badge{
-    font-family:'Press Start 2P',monospace; font-size:10px; text-align:center; margin-bottom:8px;
-    padding:6px 10px; border-radius:6px; display:inline-block;
-  }
-  .role-badge.playing{ background:var(--p1-dim); color:var(--p1); }
-  .role-badge.spectating{ background:#1a2230; color:var(--ink-dim); }
-  .hint{ font-size:11px; color:var(--ink-dim); margin-top:14px; text-align:center; line-height:1.7;}
-  .footer{ margin-top:30px; font-size:10px; color:#3d4c5c; text-align:center; }
-  a.linklike{ color:var(--p1); cursor:pointer; text-decoration:underline; }
+  #gameWrap{ display:none; flex-direction:column; align-items:center; padding-top:6px;}
+  .scoreboard{ display:flex; justify-content:space-between; width:100%; max-width:660px; margin-bottom:8px; font-size:13px; font-weight:700;}
+  .score-chip{ display:flex; align-items:center; gap:6px; background:var(--header-bg); border:1px solid var(--border); padding:5px 10px; border-radius:2px;}
+  .sheetGrid{ display:grid; grid-template-columns:28px 600px; grid-template-rows:22px 400px; border:1px solid var(--border); }
+  .corner{ background:var(--header-bg); border-right:1px solid var(--border); border-bottom:1px solid var(--border); }
+  .colHeaders{ display:flex; background:var(--header-bg); border-bottom:1px solid var(--border); }
+  .colHeaders div{ width:20px; font-size:8.5px; color:var(--text-dim); text-align:center; line-height:22px; border-right:1px solid var(--border); }
+  .rowHeaders{ display:flex; flex-direction:column; background:var(--header-bg); border-right:1px solid var(--border); }
+  .rowHeaders div{ height:20px; font-size:8.5px; color:var(--text-dim); text-align:center; line-height:20px; border-bottom:1px solid var(--border); }
+  canvas{ display:block; background:#fff; }
+  .msg{ font-size:16px; font-weight:700; margin-top:16px; text-align:center; min-height:20px; }
+  .role-badge{ font-size:11px; font-weight:700; text-align:center; margin-bottom:8px; padding:5px 10px; border-radius:3px; display:inline-block; }
+  .role-badge.playing{ background:var(--sel-fill); color:var(--excel-green-dark); border:1px solid var(--sel-border); }
+  .role-badge.spectating{ background:var(--header-bg); color:var(--text-dim); border:1px solid var(--border); }
+  .hint{ font-size:12px; color:var(--text-dim); margin-top:12px; text-align:center; line-height:1.7;}
+
+  .sheetTabs{ display:flex; gap:2px; padding:8px 0 0; margin-top:10px; }
+  .sheetTabs span{ padding:6px 16px; font-size:12px; background:var(--header-bg); border:1px solid var(--border); border-bottom:none; border-radius:3px 3px 0 0; color:var(--text-dim); }
+  .sheetTabs span.active{ background:#fff; color:var(--excel-green-dark); font-weight:700; border-bottom:2px solid #fff; margin-bottom:-1px; }
+  .statusbar{ width:100%; background:var(--excel-green); color:#fff; font-size:11px; padding:5px 16px; display:flex; justify-content:flex-end; gap:18px; flex-shrink:0; }
+
+  /* chat sidebar (styled like a sheet column) */
+  .chatHeaderCell{ background:var(--header-bg); border-bottom:1px solid var(--border); padding:8px 10px; font-size:11.5px; font-weight:700; color:var(--excel-green-dark); }
+  .chatLog{ flex:1; overflow-y:auto; font-size:12px; min-height:120px; }
+  .chatRow{ padding:7px 10px; border-bottom:1px solid var(--grid-line); }
+  .chatRow:nth-child(even){ background:#fafbfb; }
+  .chatRow .who{ font-weight:700; display:block; margin-bottom:2px; }
+  .chatRow .txt{ color:var(--text); word-break:break-word; }
+  .chatEmpty{ padding:14px 10px; font-size:11.5px; color:var(--text-dim); font-style:italic; }
+  .chatInputCell{ border-top:2px solid var(--sel-border); background:var(--sel-fill); display:flex; }
+  .chatInputCell input{ flex:1; border:none; background:transparent; padding:9px 10px; font-size:12.5px; font-family:inherit; }
+  .chatInputCell input:focus{ outline:none; }
+  .chatInputCell button{ border-radius:0; padding:9px 12px; font-size:12px; }
+
+  .footer{ margin:20px 18px 40px; font-size:10.5px; color:#8a9199; text-align:center; }
 </style>
 </head>
 <body>
 
-<h1><span>GUSAN</span><span class="b">ITO</span> TORNEO</h1>
-<p class="sub">Armá una sala, compartí el código y jueguen hasta la final. Conexión directa entre navegadores, gratis, sin cuentas.</p>
+<div class="titlebar"><div class="icon"></div> Libro1 - Excel</div>
+<div class="ribbon">
+  <div class="ribbon-tabs">
+    <span>Archivo</span><span class="active">Inicio</span><span>Insertar</span><span>Disposición</span><span>Fórmulas</span><span>Datos</span><span>Revisar</span><span>Vista</span>
+  </div>
+  <div class="ribbon-tools">
+    <div class="tool-group"><div class="fakebtn"></div><div class="fakebtn"></div><div class="fakebtn"></div></div>
+    <div class="tool-group"><div class="fakebtn"></div><div class="fakebtn"></div></div>
+    <div class="tool-group"><div class="fakebtn"></div><div class="fakebtn"></div><div class="fakebtn"></div></div>
+  </div>
+</div>
+<div class="formulabar">
+  <div class="namebox" id="nameBoxText">B4</div>
+  <div class="fx">fx</div>
+  <div class="formulatext" id="formulaText">=BUSCARV(J1;RangoTorneo;2;FALSO)</div>
+</div>
 
-<!-- HOME -->
-<div id="screen-home">
-  <div class="panel">
-    <h2>¿QUÉ QUERÉS HACER?</h2>
-    <div class="row" style="flex-direction:column;">
-      <button id="btnGoHost">🟢 Crear una sala (soy anfitrión)</button>
-      <button id="btnGoJoin" class="secondary">🔴 Unirme con un código</button>
+<div class="colRulerGlobal" id="colRulerGlobal"></div>
+<div class="sheetBody">
+  <div class="rowRulerGlobal" id="rowRulerGlobal"></div>
+  <div class="sheetCanvas">
+    <div class="workspace">
+      <div class="mainCol">
+
+        <p class="sub">Planilla compartida — armá una sala, compartí el código y jueguen hasta la final.</p>
+
+        <!-- HOME -->
+        <div id="screen-home">
+          <div class="panel">
+            <h2>¿QUÉ QUERÉS HACER?</h2>
+            <div class="row" style="flex-direction:column;">
+              <button id="btnGoHost">Crear una sala (soy anfitrión)</button>
+              <button id="btnGoJoin" class="secondary">Unirme con un código</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- HOST SETUP -->
+        <div id="screen-hostsetup" class="hidden">
+          <div class="panel">
+            <h2>CREAR SALA</h2>
+            <label>Tamaño del torneo</label>
+            <div class="sizes">
+              <div class="sizeBtn" data-size="2"><b>2</b><span>Duelo directo</span></div>
+              <div class="sizeBtn active" data-size="4"><b>4</b><span>Semis + final</span></div>
+              <div class="sizeBtn" data-size="8"><b>8</b><span>Cuartos, semis, final</span></div>
+            </div>
+            <label><input type="checkbox" id="hostPlaysChk"> Yo también voy a jugar</label>
+            <div id="hostNameWrap" class="hidden">
+              <label>Tu nombre</label>
+              <input type="text" id="hostNameInput" maxlength="16" placeholder="Ej: Ana">
+              <label>Tu color</label>
+              <div class="colorPicker" id="hostColorPicker"></div>
+            </div>
+            <div class="row" style="margin-top:14px;">
+              <button id="btnCreateRoom">Crear sala</button>
+              <button id="btnBackHome1" class="ghost">Volver</button>
+            </div>
+            <div class="status" id="hostSetupStatus"></div>
+          </div>
+        </div>
+
+        <!-- HOST LOBBY -->
+        <div id="screen-lobby-host" class="hidden">
+          <div class="panel">
+            <h2>SALA CREADA — compartí este código</h2>
+            <div class="roomCode" id="roomCodeDisplay">------</div>
+            <div class="row"><button id="btnCopyCode" class="secondary">Copiar código</button></div>
+            <label>Jugadores conectados (<span id="joinedCount">0</span>/<span id="neededCount">4</span>)</label>
+            <ul class="playerList" id="hostPlayerList"></ul>
+            <div class="row"><button id="btnStartTournament" disabled>Iniciar torneo</button></div>
+            <div class="status" id="hostLobbyStatus">Esperando jugadores...</div>
+          </div>
+        </div>
+
+        <!-- JOIN step 1: code + name -->
+        <div id="screen-join" class="hidden">
+          <div class="panel">
+            <h2>UNIRME A UNA SALA</h2>
+            <label>Código de sala</label>
+            <input type="text" id="joinCodeInput" maxlength="12" placeholder="Ej: GUS7F2Q" style="text-transform:uppercase">
+            <label>Tu nombre</label>
+            <input type="text" id="joinNameInput" maxlength="16" placeholder="Ej: Beto">
+            <div class="row" style="margin-top:14px;">
+              <button id="btnJoinConnect">Continuar</button>
+              <button id="btnBackHome2" class="ghost">Volver</button>
+            </div>
+            <div class="status" id="joinStatus"></div>
+          </div>
+        </div>
+
+        <!-- JOIN step 2: pick color (after checking who's already in the room) -->
+        <div id="screen-join-color" class="hidden">
+          <div class="panel">
+            <h2>ELEGÍ TU COLOR</h2>
+            <p class="hint" style="margin-top:0;">Los colores tachados ya los está usando otro jugador.</p>
+            <div class="colorPicker" id="joinColorPicker"></div>
+            <div class="row" style="margin-top:14px;">
+              <button id="btnJoinConfirm">Unirme</button>
+              <button id="btnBackHome3" class="ghost">Volver</button>
+            </div>
+            <div class="status" id="joinColorStatus"></div>
+          </div>
+        </div>
+
+        <!-- CLIENT LOBBY (waiting) -->
+        <div id="screen-lobby-client" class="hidden">
+          <div class="panel">
+            <h2>CONECTADO — Esperando al resto...</h2>
+            <label>Jugadores en la sala</label>
+            <ul class="playerList" id="clientPlayerList"></ul>
+            <div class="status ok">Cuando el anfitrión inicie el torneo, esta pantalla cambia sola.</div>
+          </div>
+        </div>
+
+        <!-- BRACKET -->
+        <div id="screen-bracket" class="hidden" style="width:100%; display:flex; flex-direction:column; align-items:center;">
+          <div id="bracketWrap"><div class="bracket" id="bracketTree"></div></div>
+          <p class="hint" id="bracketHint"></p>
+        </div>
+
+        <!-- READY CHECK / COUNTDOWN -->
+        <div id="screen-ready" class="hidden">
+          <div class="panel" style="text-align:center;">
+            <h2>PRÓXIMO PARTIDO</h2>
+            <div class="readyRow" id="readyRow"></div>
+            <div id="readyCountdown"></div>
+            <button id="btnImReady">Estoy listo</button>
+            <p class="hint" id="readyHint"></p>
+          </div>
+        </div>
+
+        <!-- GAME -->
+        <div id="gameWrap">
+          <div id="roleBadgeWrap"></div>
+          <div class="scoreboard">
+            <div class="score-chip"><span class="dot" id="scoreDot1"></span>J1: <span id="s1">0</span></div>
+            <div class="score-chip"><span class="dot" id="scoreDot2"></span>J2: <span id="s2">0</span></div>
+          </div>
+          <div class="sheetGrid">
+            <div class="corner"></div>
+            <div class="colHeaders" id="colHeaders"></div>
+            <div class="rowHeaders" id="rowHeaders"></div>
+            <canvas id="board" width="600" height="400"></canvas>
+          </div>
+          <div class="msg" id="msg"></div>
+          <div class="row" style="margin-top:14px;" id="postGameRow"></div>
+        </div>
+
+        <div class="sheetTabs" id="sheetTabs">
+          <span data-tab="lobby">Lobby</span><span data-tab="bracket">Bracket</span><span data-tab="partida">Partida</span>
+        </div>
+
+        <div class="footer">Conexión en tiempo real vía Ably · funciona desde cualquier red</div>
+      </div>
+
+      <div class="chatCol">
+        <div class="chatHeaderCell">Comentarios</div>
+        <div class="chatLog" id="chatLog"><div class="chatEmpty">Sin comentarios todavía.</div></div>
+        <div class="chatInputCell">
+          <input type="text" id="chatInput" maxlength="200" placeholder="Escribí y Enter...">
+          <button id="chatSendBtn">↵</button>
+        </div>
+      </div>
     </div>
   </div>
 </div>
-
-<!-- HOST SETUP -->
-<div id="screen-hostsetup" class="hidden">
-  <div class="panel">
-    <h2>CREAR SALA</h2>
-    <label>Tamaño del torneo</label>
-    <div class="sizes">
-      <div class="sizeBtn" data-size="2"><b>2</b><span>Duelo directo</span></div>
-      <div class="sizeBtn active" data-size="4"><b>4</b><span>Semis + final</span></div>
-      <div class="sizeBtn" data-size="8"><b>8</b><span>Cuartos, semis, final</span></div>
-    </div>
-    <label><input type="checkbox" id="hostPlaysChk"> Yo también voy a jugar</label>
-    <div id="hostNameWrap" class="hidden">
-      <label>Tu nombre</label>
-      <input type="text" id="hostNameInput" maxlength="16" placeholder="Ej: Ana">
-    </div>
-    <div class="row" style="margin-top:14px;">
-      <button id="btnCreateRoom">Crear sala</button>
-      <button id="btnBackHome1" class="ghost">Volver</button>
-    </div>
-    <div class="status" id="hostSetupStatus"></div>
-  </div>
-</div>
-
-<!-- HOST LOBBY -->
-<div id="screen-lobby-host" class="hidden">
-  <div class="panel">
-    <h2>SALA CREADA — compartí este código</h2>
-    <div class="roomCode" id="roomCodeDisplay">------</div>
-    <div class="row"><button id="btnCopyCode" class="secondary">Copiar código</button></div>
-    <label>Jugadores conectados (<span id="joinedCount">0</span>/<span id="neededCount">4</span>)</label>
-    <ul class="playerList" id="hostPlayerList"></ul>
-    <div class="row">
-      <button id="btnStartTournament" disabled>Iniciar torneo</button>
-    </div>
-    <div class="status" id="hostLobbyStatus">Esperando jugadores...</div>
-  </div>
-</div>
-
-<!-- JOIN -->
-<div id="screen-join" class="hidden">
-  <div class="panel">
-    <h2>UNIRME A UNA SALA</h2>
-    <label>Código de sala</label>
-    <input type="text" id="joinCodeInput" maxlength="12" placeholder="Ej: GUS7F2Q" style="text-transform:uppercase">
-    <label>Tu nombre</label>
-    <input type="text" id="joinNameInput" maxlength="16" placeholder="Ej: Beto">
-    <div class="row" style="margin-top:14px;">
-      <button id="btnJoinRoom">Unirme</button>
-      <button id="btnBackHome2" class="ghost">Volver</button>
-    </div>
-    <div class="status" id="joinStatus"></div>
-  </div>
-</div>
-
-<!-- CLIENT LOBBY (waiting) -->
-<div id="screen-lobby-client" class="hidden">
-  <div class="panel">
-    <h2>CONECTADO ✔ Esperando al resto...</h2>
-    <label>Jugadores en la sala</label>
-    <ul class="playerList" id="clientPlayerList"></ul>
-    <div class="status ok">Cuando el anfitrión inicie el torneo, esta pantalla cambia sola.</div>
-  </div>
-</div>
-
-<!-- BRACKET -->
-<div id="screen-bracket" class="hidden" style="width:100%; display:flex; flex-direction:column; align-items:center;">
-  <div id="bracketWrap"><div class="bracket" id="bracketTree"></div></div>
-  <p class="hint" id="bracketHint"></p>
-</div>
-
-<!-- GAME -->
-<div id="gameWrap">
-  <div id="roleBadgeWrap"></div>
-  <div class="scoreboard">
-    <div class="score-p1">P1: <span id="s1">0</span></div>
-    <div class="score-p2">P2: <span id="s2">0</span></div>
-  </div>
-  <div id="boardBorder"><canvas id="board" width="600" height="400"></canvas></div>
-  <div class="msg" id="msg"></div>
-  <div class="row" style="margin-top:14px;" id="postGameRow"></div>
-</div>
-
-<div class="footer">Conexión P2P vía PeerJS (servidor gratuito público solo para conectar) · sin cuentas, sin costo</div>
+<div class="statusbar" id="statusBar">Listo</div>
 
 <script>
 /* ========================= CONFIG ========================= */
 const COLS = 30, ROWS = 20, CELL = 20, TICK_MS = 130;
+const PALETTE = [
+  {name:'Verde', hex:'#1E7145'}, {name:'Azul', hex:'#1F6FEB'}, {name:'Rojo', hex:'#D1242F'},
+  {name:'Naranja', hex:'#BC4C00'}, {name:'Violeta', hex:'#8250DF'}, {name:'Turquesa', hex:'#0891B2'},
+  {name:'Rosa', hex:'#BF3989'}, {name:'Marrón', hex:'#7C4A03'}, {name:'Gris', hex:'#57606A'},
+  {name:'Índigo', hex:'#4527A0'}
+];
+const ABLY_API_KEY = 'QDRFNA.SAlXig:FwfbfAxaIhh12U1XMgV1lNPyGCet3f91HU5g1U9UOlM';
 
 /* ========================= STATE ========================= */
-let peer = null;
-let isHost = false;
-let myId = null;          // my peerjs id
-let myName = '';
-let hostConns = {};       // host only: {peerId: {conn, name}}
-let hostConn = null;      // client only: connection to host
+let ably=null, channel=null;
+let isHost=false, myId=null, myName='', myColor=PALETTE[0].hex;
+let hostConns = {};        // host only: {clientId:{name,color}}
 let tournamentSize = 4;
-let bracket = null;       // {rounds:[[match,...],...]}
-let activeMatch = null;   // current match object reference (host) or copy (client)
-let gameState = null;
-let hostTickTimer = null;
+let bracket = null, activeMatch = null, gameState = null, hostTickTimer = null;
+let chatLog = [];
+let pendingCode = '';      // room code being joined (join flow, step1->step2)
+let readyState = {};       // host: {clientId: true}
+let readyDisplay = {p1:false, p2:false}; // for rendering on both host & client
+
+function pub(eventName, data){ if(channel) channel.publish(eventName, data || {}); }
+function delay(ms){ return new Promise(res=>setTimeout(res, ms)); }
 
 /* ========================= UI HELPERS ========================= */
 function show(id){
-  ['screen-home','screen-hostsetup','screen-lobby-host','screen-join','screen-lobby-client','screen-bracket'].forEach(s=>{
+  ['screen-home','screen-hostsetup','screen-lobby-host','screen-join','screen-join-color','screen-lobby-client','screen-bracket','screen-ready'].forEach(s=>{
     document.getElementById(s).classList.toggle('hidden', s!==id);
   });
-  document.getElementById('gameWrap').style.display = (id==='screen-bracket-game') ? 'flex':'none';
+  setActiveSheetTab(id==='screen-bracket' ? 'bracket' : 'lobby');
 }
 function setStatus(id, text, cls){
   const el = document.getElementById(id);
   el.textContent = text; el.className = 'status ' + (cls||'');
 }
+function setActiveSheetTab(tab){
+  document.querySelectorAll('#sheetTabs span').forEach(s=>s.classList.toggle('active', s.dataset.tab===tab));
+}
+function escapeHtml(s){
+  return s.replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ========================= GLOBAL SHEET RULER (visual only) ========================= */
+function colLetters(n){
+  let s=''; n++;
+  while(n>0){ const r=(n-1)%26; s=String.fromCharCode(65+r)+s; n=Math.floor((n-1)/26); }
+  return s;
+}
+(function buildGlobalRuler(){
+  const colR = document.getElementById('colRulerGlobal');
+  for(let c=0;c<28;c++){ const d=document.createElement('div'); d.textContent=colLetters(c); colR.appendChild(d); }
+  const rowR = document.getElementById('rowRulerGlobal');
+  for(let r=0;r<70;r++){ const d=document.createElement('div'); d.textContent=(r+1); rowR.appendChild(d); }
+})();
+(function buildHeaders(){
+  const colH = document.getElementById('colHeaders');
+  for(let c=0;c<COLS;c++){ const d=document.createElement('div'); d.textContent=colLetters(c); colH.appendChild(d); }
+  const rowH = document.getElementById('rowHeaders');
+  for(let r=0;r<ROWS;r++){ const d=document.createElement('div'); d.textContent=(r+1); rowH.appendChild(d); }
+})();
+
+/* ========================= COLOR PICKER ========================= */
+function renderColorPicker(containerId, currentSelected, onSelect, takenColors){
+  const el = document.getElementById(containerId);
+  el.innerHTML = '';
+  PALETTE.forEach(c=>{
+    const taken = (takenColors||[]).includes(c.hex) && c.hex!==currentSelected;
+    const sw = document.createElement('div');
+    sw.className = 'swatch' + (c.hex===currentSelected?' selected':'') + (taken ? ' taken':'');
+    sw.style.background = c.hex;
+    sw.title = c.name;
+    if(!taken) sw.onclick = () => onSelect(c.hex);
+    el.appendChild(sw);
+  });
+}
+function onHostColorSelect(hex){ myColor = hex; renderColorPicker('hostColorPicker', myColor, onHostColorSelect, []); }
+renderColorPicker('hostColorPicker', myColor, onHostColorSelect, []);
 
 /* ========================= NAV ========================= */
 document.getElementById('btnGoHost').onclick = () => show('screen-hostsetup');
 document.getElementById('btnGoJoin').onclick = () => show('screen-join');
 document.getElementById('btnBackHome1').onclick = () => show('screen-home');
 document.getElementById('btnBackHome2').onclick = () => show('screen-home');
+document.getElementById('btnBackHome3').onclick = () => show('screen-home');
 
 document.querySelectorAll('.sizeBtn').forEach(el=>{
   el.onclick = () => {
@@ -265,85 +430,66 @@ document.getElementById('btnCreateRoom').onclick = () => {
   const plays = document.getElementById('hostPlaysChk').checked;
   const hostName = document.getElementById('hostNameInput').value.trim();
   if(plays && !hostName){ setStatus('hostSetupStatus','Poné tu nombre.', 'warn'); return; }
-
-  isHost = true;
-  myName = plays ? hostName : '(anfitrión)';
+  isHost = true; myName = plays ? hostName : '(anfitrión)';
   setStatus('hostSetupStatus','Creando sala...', 'warn');
-
-  tryCreatePeer(0, plays, hostName);
+  createRoom(plays, hostName);
 };
 
 function randomCode(){
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let s = '';
-  for(let i=0;i<5;i++) s += chars[Math.floor(Math.random()*chars.length)];
+  let s=''; for(let i=0;i<5;i++) s += chars[Math.floor(Math.random()*chars.length)];
   return 'GUS' + s;
 }
-
-function tryCreatePeer(attempt, plays, hostName){
-  if(attempt > 6){ setStatus('hostSetupStatus','No se pudo crear la sala, probá de nuevo.', 'warn'); return; }
+function createRoom(plays, hostName){
   const code = randomCode();
-  peer = new Peer(code);
-  peer.on('open', (id) => {
-    myId = id;
-    hostConns = {};
-    if(plays){
-      hostConns['HOST'] = { conn:null, name: hostName };
-    }
+  myId = 'HOST';
+  hostConns = {};
+  if(plays) hostConns['HOST'] = { name:hostName, color:myColor };
+
+  ably = new Ably.Realtime({ key: ABLY_API_KEY, clientId: myId, echoMessages:false });
+  ably.connection.on('failed', (e) => setStatus('hostSetupStatus','No se pudo conectar a Ably: '+(e.reason?e.reason.message:''), 'warn'));
+  ably.connection.once('connected', () => {
+    channel = ably.channels.get('gusanito-' + code);
+    channel.subscribe((msg) => handleHostMessage(msg));
+    channel.presence.subscribe('leave', (member) => {
+      if(hostConns[member.clientId]){
+        delete hostConns[member.clientId];
+        renderHostPlayerList(); updateStartButton(); broadcastLobby();
+      }
+    });
     document.getElementById('roomCodeDisplay').textContent = code;
     document.getElementById('neededCount').textContent = tournamentSize;
-    renderHostPlayerList();
-    show('screen-lobby-host');
-    updateStartButton();
-  });
-  peer.on('connection', (conn) => {
-    conn.on('data', (msg) => handleHostMessage(conn, msg));
-    conn.on('open', () => {});
-    conn.on('close', () => {
-      delete hostConns[conn.peer];
-      renderHostPlayerList();
-      updateStartButton();
-      broadcastLobby();
-    });
-  });
-  peer.on('error', (err) => {
-    if(err.type === 'unavailable-id'){
-      peer.destroy();
-      tryCreatePeer(attempt+1, plays, hostName);
-    } else {
-      setStatus('hostSetupStatus','Error: ' + err.type, 'warn');
-    }
+    renderHostPlayerList(); show('screen-lobby-host'); updateStartButton();
   });
 }
-
 document.getElementById('btnCopyCode').onclick = () => {
   navigator.clipboard.writeText(document.getElementById('roomCodeDisplay').textContent);
-  setStatus('hostLobbyStatus','Código copiado ✔', 'ok');
+  setStatus('hostLobbyStatus','Código copiado.', 'ok');
 };
 
-function handleHostMessage(conn, msg){
-  if(msg.type === 'hello'){
-    if(Object.keys(hostConns).length >= tournamentSize){
-      conn.send({type:'full'});
-      return;
-    }
-    hostConns[conn.peer] = { conn, name: msg.name };
-    renderHostPlayerList();
-    updateStartButton();
-    broadcastLobby();
-  } else if(msg.type === 'input'){
+function handleHostMessage(msg){
+  const id = msg.clientId;
+  if(msg.name === 'hello'){
+    if(Object.keys(hostConns).length >= tournamentSize){ pub('full', {targetId:id}); return; }
+    if(Object.values(hostConns).some(p=>p.color===msg.data.color)){ pub('colorTaken', {targetId:id}); return; }
+    hostConns[id] = { name: msg.data.name, color: msg.data.color };
+    renderHostPlayerList(); updateStartButton(); broadcastLobby();
+  } else if(msg.name === 'input'){
     if(!activeMatch || gameState?.over) return;
-    if(conn.peer === activeMatch.p1.id) gameState.snakes[1].pending = msg.dir;
-    else if(conn.peer === activeMatch.p2.id) gameState.snakes[2].pending = msg.dir;
+    if(id === activeMatch.p1.id) gameState.snakes[1].pending = msg.data.dir;
+    else if(id === activeMatch.p2.id) gameState.snakes[2].pending = msg.data.dir;
+  } else if(msg.name === 'chat'){
+    chatLog.push(msg.data); renderChat();
+  } else if(msg.name === 'readyUp'){
+    hostMarkReady(id);
   }
 }
-
 function renderHostPlayerList(){
   const ul = document.getElementById('hostPlayerList');
   ul.innerHTML = '';
   Object.values(hostConns).forEach(p=>{
     const li = document.createElement('li');
-    li.innerHTML = '<span class="dot"></span>' + escapeHtml(p.name);
+    li.innerHTML = '<span class="dot" style="background:'+p.color+'"></span>' + escapeHtml(p.name);
     ul.appendChild(li);
   });
   document.getElementById('joinedCount').textContent = Object.keys(hostConns).length;
@@ -352,175 +498,208 @@ function updateStartButton(){
   document.getElementById('btnStartTournament').disabled = Object.keys(hostConns).length !== tournamentSize;
 }
 function broadcastLobby(){
-  const players = Object.values(hostConns).map(p=>p.name);
-  broadcastAll({type:'lobby', players, size: tournamentSize});
-}
-function broadcastAll(msg){
-  Object.values(hostConns).forEach(p=>{ if(p.conn && p.conn.open) p.conn.send(msg); });
+  const players = Object.values(hostConns).map(p=>({name:p.name, color:p.color}));
+  pub('lobby', {players, size: tournamentSize});
 }
 
-/* ========================= CLIENT: JOIN ========================= */
-document.getElementById('btnJoinRoom').onclick = () => {
+/* ========================= CLIENT: JOIN (step 1: connect + check room) ========================= */
+document.getElementById('btnJoinConnect').onclick = () => {
   const code = document.getElementById('joinCodeInput').value.trim().toUpperCase();
   const name = document.getElementById('joinNameInput').value.trim();
   if(!code || !name){ setStatus('joinStatus','Completá código y nombre.', 'warn'); return; }
-  isHost = false; myName = name;
+  isHost = false; myName = name; pendingCode = code;
+  myId = 'p_' + Math.random().toString(36).slice(2,10);
   setStatus('joinStatus','Conectando...', 'warn');
 
-  peer = new Peer();
-  peer.on('open', (id) => {
-    myId = id;
-    hostConn = peer.connect(code, {reliable:true});
-    hostConn.on('open', () => {
-      hostConn.send({type:'hello', name});
-      setStatus('joinStatus','Conectado ✔', 'ok');
-    });
-    hostConn.on('data', (msg) => handleClientMessage(msg));
-    hostConn.on('error', () => setStatus('joinStatus','No se pudo conectar. Revisá el código.', 'warn'));
-    hostConn.on('close', () => setStatus('joinStatus','Se cerró la conexión con la sala.', 'warn'));
+  ably = new Ably.Realtime({ key: ABLY_API_KEY, clientId: myId, echoMessages:false });
+  ably.connection.on('failed', (e) => setStatus('joinStatus','No se pudo conectar a Ably: '+(e.reason?e.reason.message:''), 'warn'));
+  ably.connection.once('connected', async () => {
+    channel = ably.channels.get('gusanito-' + code);
+    channel.subscribe((msg) => handleClientMessage(msg));
+    let members = [];
+    try{ members = await channel.presence.get(); }catch(e){}
+    joinTakenColors = members.map(m=>m.data && m.data.color).filter(Boolean);
+    renderColorPicker('joinColorPicker', myColor, onJoinColorSelect, joinTakenColors);
+    show('screen-join-color');
+    setStatus('joinColorStatus','', '');
   });
-  peer.on('error', (err) => {
-    setStatus('joinStatus','Error: ' + err.type + '. Revisá el código.', 'warn');
-  });
+};
+let joinTakenColors = [];
+function onJoinColorSelect(hex){
+  if(joinTakenColors.includes(hex)) return;
+  myColor = hex;
+  renderColorPicker('joinColorPicker', myColor, onJoinColorSelect, joinTakenColors);
+}
+
+document.getElementById('btnJoinConfirm').onclick = async () => {
+  if(joinTakenColors.includes(myColor)){ setStatus('joinColorStatus','Ese color ya lo agarró otro jugador, elegí otro.', 'warn'); return; }
+  setStatus('joinColorStatus','Uniéndome...', 'warn');
+  try{
+    await channel.presence.enter({name: myName, color: myColor});
+  }catch(e){}
+  pub('hello', {name: myName, color: myColor});
 };
 
 function handleClientMessage(msg){
-  if(msg.type === 'full'){
-    setStatus('joinStatus','La sala ya está completa.', 'warn');
-  } else if(msg.type === 'lobby'){
-    document.getElementById('clientPlayerList').innerHTML = msg.players.map(n=>{
-      const mine = n === myName ? ' you' : '';
-      return '<li><span class="dot"></span><span class="'+mine+'">'+escapeHtml(n)+(n===myName?' (vos)':'')+'</span></li>';
+  if(msg.name === 'full'){
+    if(msg.data.targetId === myId) setStatus('joinColorStatus','La sala ya está completa.', 'warn');
+  } else if(msg.name === 'colorTaken'){
+    if(msg.data.targetId === myId){
+      setStatus('joinColorStatus','Justo lo agarraron, elegí otro color.', 'warn');
+      channel.presence.get().then(members=>{
+        joinTakenColors = members.map(m=>m.data && m.data.color).filter(Boolean);
+        renderColorPicker('joinColorPicker', myColor, onJoinColorSelect, joinTakenColors);
+      });
+    }
+  } else if(msg.name === 'lobby'){
+    document.getElementById('clientPlayerList').innerHTML = msg.data.players.map(p=>{
+      const mine = p.name===myName ? ' you' : '';
+      return '<li><span class="dot" style="background:'+p.color+'"></span><span class="'+mine+'">'+escapeHtml(p.name)+(p.name===myName?' (vos)':'')+'</span></li>';
     }).join('');
     show('screen-lobby-client');
-  } else if(msg.type === 'bracket'){
-    bracket = msg.bracket;
-    renderBracket();
-    show('screen-bracket');
+  } else if(msg.name === 'bracket' || msg.name === 'showBracket'){
+    bracket = msg.data.bracket; renderBracket(); show('screen-bracket');
     document.getElementById('gameWrap').style.display = 'none';
-  } else if(msg.type === 'matchStart'){
-    activeMatch = msg.match;
-    startClientGameView();
-  } else if(msg.type === 'state'){
-    gameState = msg.state;
-    renderGame();
-  } else if(msg.type === 'matchEnd'){
-    // handled via state.over already; nothing extra needed
-  } else if(msg.type === 'showBracket'){
-    bracket = msg.bracket;
-    renderBracket();
-    show('screen-bracket');
-    document.getElementById('gameWrap').style.display = 'none';
+  } else if(msg.name === 'matchPending'){
+    activeMatch = msg.data.match;
+    readyDisplay = {p1:false, p2:false};
+    startReadyScreen();
+  } else if(msg.name === 'readyStatus'){
+    readyDisplay = msg.data;
+    renderReadyRow();
+  } else if(msg.name === 'countdownTick'){
+    document.getElementById('readyCountdown').textContent = msg.data.n > 0 ? msg.data.n : '¡YA!';
+  } else if(msg.name === 'matchStart'){
+    activeMatch = msg.data.match; startClientGameView();
+  } else if(msg.name === 'state'){
+    gameState = msg.data.state; renderGame();
+  } else if(msg.name === 'chat'){
+    chatLog.push(msg.data); renderChat();
   }
-}
-
-function escapeHtml(s){
-  return s.replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
 /* ========================= HOST: START TOURNAMENT / BRACKET ========================= */
 document.getElementById('btnStartTournament').onclick = () => {
-  const entries = Object.entries(hostConns).map(([id,p])=>({id, name:p.name}));
+  const entries = Object.entries(hostConns).map(([id,p])=>({id, name:p.name, color:p.color}));
   shuffle(entries);
   bracket = buildBracket(entries, tournamentSize);
-  broadcastAll({type:'bracket', bracket});
-  renderBracket();
-  show('screen-bracket');
+  pub('bracket', {bracket});
+  renderBracket(); show('screen-bracket');
 };
-
-function shuffle(arr){
-  for(let i=arr.length-1;i>0;i--){
-    const j = Math.floor(Math.random()*(i+1));
-    [arr[i],arr[j]] = [arr[j],arr[i]];
-  }
-}
-
+function shuffle(arr){ for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]]; } }
 function buildBracket(entries, size){
   const round1 = [];
-  for(let i=0;i<entries.length;i+=2){
-    round1.push({ id:'r1m'+(i/2), p1:entries[i], p2:entries[i+1], winner:null, played:false });
-  }
-  const rounds = [round1];
-  let count = round1.length;
-  let r = 2;
+  for(let i=0;i<entries.length;i+=2) round1.push({ id:'r1m'+(i/2), p1:entries[i], p2:entries[i+1], winner:null, played:false });
+  const rounds = [round1]; let count = round1.length, r = 2;
   while(count > 1){
     const round = [];
-    for(let i=0;i<count/2;i++){
-      round.push({ id:'r'+r+'m'+i, p1:null, p2:null, winner:null, played:false });
-    }
-    rounds.push(round);
-    count = round.length;
-    r++;
+    for(let i=0;i<count/2;i++) round.push({ id:'r'+r+'m'+i, p1:null, p2:null, winner:null, played:false });
+    rounds.push(round); count = round.length; r++;
   }
   return { rounds, size };
 }
 
 /* ========================= BRACKET RENDER ========================= */
 const roundNames = {2:['Final'], 4:['Semifinales','Final'], 8:['Cuartos de final','Semifinales','Final']};
-
 function renderBracket(){
-  const tree = document.getElementById('bracketTree');
-  tree.innerHTML = '';
+  const tree = document.getElementById('bracketTree'); tree.innerHTML = '';
   const names = roundNames[bracket.size] || bracket.rounds.map((_,i)=>'Ronda '+(i+1));
   bracket.rounds.forEach((round, ri) => {
-    const col = document.createElement('div');
-    col.className = 'round';
-    const title = document.createElement('div');
-    title.className = 'round-title';
-    title.textContent = names[ri] || ('Ronda '+(ri+1));
+    const col = document.createElement('div'); col.className = 'round';
+    const title = document.createElement('div'); title.className='round-title'; title.textContent = names[ri] || ('Ronda '+(ri+1));
     col.appendChild(title);
-    round.forEach(match => {
-      col.appendChild(renderMatchCard(match));
-    });
+    round.forEach(match => col.appendChild(renderMatchCard(match)));
     tree.appendChild(col);
   });
-
   const hint = document.getElementById('bracketHint');
-  if(isHost){
-    hint.innerHTML = 'Tocá <b>Jugar</b> en un partido cuando los dos estén listos frente a su pantalla.';
-  } else {
-    hint.textContent = 'Esperá a que el anfitrión inicie tu partido, o mirá los demás en vivo.';
-  }
+  hint.innerHTML = isHost ? 'Tocá <b>Jugar</b> en un partido cuando los dos estén listos.' : 'Esperá tu partido, o mirá los demás en vivo.';
 }
-
 function renderMatchCard(match){
   const div = document.createElement('div');
   div.className = 'match' + (activeMatch && activeMatch.id===match.id ? ' active' : '');
   div.appendChild(slotEl(match, 'p1'));
   div.appendChild(slotEl(match, 'p2'));
-
   if(isHost && !match.played && match.p1 && match.p2){
-    const btn = document.createElement('button');
-    btn.textContent = '▶ Jugar este partido';
-    btn.onclick = () => hostStartMatch(match);
-    div.appendChild(btn);
+    const btn = document.createElement('button'); btn.textContent = 'Jugar este partido';
+    btn.onclick = () => hostOpenReadyCheck(match); div.appendChild(btn);
   } else if(match.played){
     const w = document.createElement('div');
-    w.style.textAlign='center'; w.style.fontSize='11px'; w.style.color='var(--p1)'; w.style.marginTop='4px';
-    w.textContent = '🏆 ' + match.winner.name;
-    div.appendChild(w);
+    w.style.textAlign='center'; w.style.fontSize='11px'; w.style.color='var(--excel-green-dark)'; w.style.marginTop='4px'; w.style.fontWeight='700';
+    w.textContent = 'Ganó ' + match.winner.name; div.appendChild(w);
   }
   return div;
 }
 function slotEl(match, key){
-  const p = match[key];
-  const el = document.createElement('div');
+  const p = match[key]; const el = document.createElement('div');
   if(!p){ el.className='slot tbd'; el.textContent='Por definir'; return el; }
   el.className = 'slot' + (match.winner && match.winner.id===p.id ? ' win':'');
-  el.textContent = p.name + (p.id==='HOST' ? ' (host)':'');
+  el.innerHTML = '<span class="dot" style="background:'+p.color+'"></span><span>'+escapeHtml(p.name)+(p.id==='HOST'?' (host)':'')+'</span>';
   return el;
+}
+
+/* ========================= READY CHECK + COUNTDOWN ========================= */
+function hostOpenReadyCheck(match){
+  activeMatch = match;
+  readyState = { [match.p1.id]:false, [match.p2.id]:false };
+  readyDisplay = {p1:false, p2:false};
+  pub('matchPending', {match});
+  startReadyScreen();
+}
+function startReadyScreen(){
+  document.getElementById('screen-bracket').classList.add('hidden');
+  document.getElementById('gameWrap').style.display = 'none';
+  document.getElementById('readyCountdown').textContent = '';
+  renderReadyRow();
+  show('screen-ready');
+  const myPeerId = isHost ? 'HOST' : myId;
+  const amPlaying = activeMatch.p1.id===myPeerId || activeMatch.p2.id===myPeerId;
+  document.getElementById('btnImReady').style.display = amPlaying ? 'inline-block' : 'none';
+  document.getElementById('btnImReady').disabled = false;
+  document.getElementById('btnImReady').textContent = 'Estoy listo';
+  document.getElementById('readyHint').textContent = amPlaying ? '' : 'Esperando a que los dos jugadores confirmen...';
+}
+function renderReadyRow(){
+  const row = document.getElementById('readyRow');
+  row.innerHTML =
+    '<div class="readyCard '+(readyDisplay.p1?'isready':'')+'"><div class="tick">'+(readyDisplay.p1?'✅':'⏳')+'</div><div class="nm" style="color:'+activeMatch.p1.color+'">'+escapeHtml(activeMatch.p1.name)+'</div></div>' +
+    '<div class="vs">VS</div>' +
+    '<div class="readyCard '+(readyDisplay.p2?'isready':'')+'"><div class="tick">'+(readyDisplay.p2?'✅':'⏳')+'</div><div class="nm" style="color:'+activeMatch.p2.color+'">'+escapeHtml(activeMatch.p2.name)+'</div></div>';
+}
+document.getElementById('btnImReady').onclick = () => {
+  const myPeerId = isHost ? 'HOST' : myId;
+  document.getElementById('btnImReady').disabled = true;
+  document.getElementById('btnImReady').textContent = 'Listo ✔';
+  if(isHost){ hostMarkReady(myPeerId); }
+  else{ pub('readyUp', {}); }
+};
+function hostMarkReady(id){
+  if(!activeMatch) return;
+  if(id !== activeMatch.p1.id && id !== activeMatch.p2.id) return;
+  readyState[id] = true;
+  readyDisplay = { p1: !!readyState[activeMatch.p1.id], p2: !!readyState[activeMatch.p2.id] };
+  renderReadyRow();
+  pub('readyStatus', readyDisplay);
+  if(readyDisplay.p1 && readyDisplay.p2) hostRunCountdown();
+}
+async function hostRunCountdown(){
+  for(const n of [3,2,1]){
+    document.getElementById('readyCountdown').textContent = n;
+    pub('countdownTick', {n});
+    await delay(800);
+  }
+  document.getElementById('readyCountdown').textContent = '¡YA!';
+  pub('countdownTick', {n:0});
+  await delay(300);
+  hostStartMatch(activeMatch);
 }
 
 /* ========================= HOST: RUN A MATCH ========================= */
 function hostStartMatch(match){
-  activeMatch = match;
-  gameState = freshGameState();
-  broadcastAll({type:'matchStart', match});
-  broadcastAll({type:'state', state: gameState});
-  show('screen-bracket'); // keep bracket hidden, show game
+  activeMatch = match; gameState = freshGameState();
+  pub('matchStart', {match});
+  pub('state', {state: gameState});
   startHostGameView();
 }
-
 function freshGameState(){
   return {
     snakes:{
@@ -532,37 +711,38 @@ function freshGameState(){
   };
 }
 function spawnFood(snakes){
-  const occ = new Set();
-  Object.values(snakes).forEach(s=>s.body.forEach(p=>occ.add(p.x+','+p.y)));
-  let x,y;
-  do{ x=Math.floor(Math.random()*COLS); y=Math.floor(Math.random()*ROWS); } while(occ.has(x+','+y));
+  const occ = new Set(); Object.values(snakes).forEach(s=>s.body.forEach(p=>occ.add(p.x+','+p.y)));
+  let x,y; do{ x=Math.floor(Math.random()*COLS); y=Math.floor(Math.random()*ROWS); } while(occ.has(x+','+y));
   return {x,y};
 }
-function opposite(a,b){
-  return (a==='up'&&b==='down')||(a==='down'&&b==='up')||(a==='left'&&b==='right')||(a==='right'&&b==='left');
-}
+function opposite(a,b){ return (a==='up'&&b==='down')||(a==='down'&&b==='up')||(a==='left'&&b==='right')||(a==='right'&&b==='left'); }
 
 function startHostGameView(){
+  document.getElementById('screen-ready').classList.add('hidden');
   document.getElementById('screen-bracket').classList.add('hidden');
   document.getElementById('gameWrap').style.display = 'flex';
-  renderRoleBadge();
-  renderGame();
+  setActiveSheetTab('partida'); renderRoleBadge(); renderScoreDots(); renderGame();
   if(hostTickTimer) clearInterval(hostTickTimer);
   hostTickTimer = setInterval(hostTick, TICK_MS);
 }
 function startClientGameView(){
+  document.getElementById('screen-ready').classList.add('hidden');
   document.getElementById('screen-bracket').classList.add('hidden');
   document.getElementById('gameWrap').style.display = 'flex';
-  renderRoleBadge();
+  setActiveSheetTab('partida'); renderRoleBadge(); renderScoreDots();
+}
+function renderScoreDots(){
+  document.getElementById('scoreDot1').style.background = activeMatch.p1.color;
+  document.getElementById('scoreDot2').style.background = activeMatch.p2.color;
 }
 function renderRoleBadge(){
   const wrap = document.getElementById('roleBadgeWrap');
   const myPeerId = isHost ? 'HOST' : myId;
   const playing = activeMatch && (activeMatch.p1.id===myPeerId || activeMatch.p2.id===myPeerId);
-  const me = activeMatch ? (activeMatch.p1.id===myPeerId ? 'Jugador 1 (verde)' : activeMatch.p2.id===myPeerId ? 'Jugador 2 (rojo)' : null) : null;
+  const me = activeMatch ? (activeMatch.p1.id===myPeerId ? 'Jugador 1' : activeMatch.p2.id===myPeerId ? 'Jugador 2' : null) : null;
   wrap.innerHTML = playing
     ? '<div class="role-badge playing">JUGÁS COMO ' + me.toUpperCase() + '</div>'
-    : '<div class="role-badge spectating">👀 MIRANDO EN VIVO</div>';
+    : '<div class="role-badge spectating">MIRANDO EN VIVO</div>';
 }
 
 function hostTick(){
@@ -570,11 +750,9 @@ function hostTick(){
   const s1 = gameState.snakes[1], s2 = gameState.snakes[2];
   if(!opposite(s1.dir, s1.pending)) s1.dir = s1.pending;
   if(!opposite(s2.dir, s2.pending)) s2.dir = s2.pending;
-
   const moves = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
   const newHead = s => ({x:s.body[0].x+moves[s.dir].x, y:s.body[0].y+moves[s.dir].y});
   const h1 = newHead(s1), h2 = newHead(s2);
-
   const dies = (h, otherBody, ownBody) => {
     if(h.x<0||h.x>=COLS||h.y<0||h.y>=ROWS) return true;
     if(ownBody.some(p=>p.x===h.x&&p.y===h.y)) return true;
@@ -584,37 +762,27 @@ function hostTick(){
   const s1Grows = h1.x===gameState.food.x && h1.y===gameState.food.y;
   const s2Grows = h2.x===gameState.food.x && h2.y===gameState.food.y;
   const bodyForCheck = (s,g) => g ? s.body : s.body.slice(0,-1);
-
   let s1Dead = s1.alive && dies(h1, bodyForCheck(s2,s2Grows), bodyForCheck(s1,s1Grows));
   let s2Dead = s2.alive && dies(h2, bodyForCheck(s1,s1Grows), bodyForCheck(s2,s2Grows));
   if(h1.x===h2.x && h1.y===h2.y){ s1Dead=true; s2Dead=true; }
-
   if(s1.alive){ if(s1Dead) s1.alive=false; else { s1.body.unshift(h1); if(s1Grows) s1.score++; else s1.body.pop(); } }
   if(s2.alive){ if(s2Dead) s2.alive=false; else { s2.body.unshift(h2); if(s2Grows) s2.score++; else s2.body.pop(); } }
-
   if(s1Grows || s2Grows) gameState.food = spawnFood({1:s1,2:s2});
-
   if(!s1.alive || !s2.alive){
     gameState.over = true;
-    if(!s1.alive && !s2.alive) gameState.winner = 'draw';
-    else gameState.winner = !s1.alive ? 2 : 1;
-    clearInterval(hostTickTimer);
-    finishMatch();
+    gameState.winner = (!s1.alive && !s2.alive) ? 'draw' : (!s1.alive ? 2 : 1);
+    clearInterval(hostTickTimer); finishMatch();
   }
   renderGame();
-  broadcastAll({type:'state', state: gameState});
+  pub('state', {state: gameState});
 }
-
 function finishMatch(){
-  if(gameState.winner === 'draw') return; // let host decide manually (replay) via UI below
+  if(gameState.winner === 'draw') return;
   const winnerEntry = gameState.winner === 1 ? activeMatch.p1 : activeMatch.p2;
-  activeMatch.winner = winnerEntry;
-  activeMatch.played = true;
+  activeMatch.winner = winnerEntry; activeMatch.played = true;
   advanceWinner(activeMatch, winnerEntry);
 }
-
 function advanceWinner(match, winnerEntry){
-  // find match in bracket, propagate winner to next round slot
   for(let ri=0; ri<bracket.rounds.length; ri++){
     const idx = bracket.rounds[ri].findIndex(m=>m.id===match.id);
     if(idx !== -1){
@@ -627,64 +795,59 @@ function advanceWinner(match, winnerEntry){
   }
 }
 
-/* ========================= POST GAME UI (host) ========================= */
+/* ========================= GAME RENDER ========================= */
 function renderGame(){
   const ctx = document.getElementById('board').getContext('2d');
   ctx.clearRect(0,0,600,400);
-  ctx.strokeStyle = '#111a24'; ctx.lineWidth = 1;
-  for(let x=0;x<=COLS;x++){ ctx.beginPath(); ctx.moveTo(x*CELL,0); ctx.lineTo(x*CELL,ROWS*CELL); ctx.stroke(); }
-  for(let y=0;y<=ROWS;y++){ ctx.beginPath(); ctx.moveTo(0,y*CELL); ctx.lineTo(COLS*CELL,y*CELL); ctx.stroke(); }
+  ctx.strokeStyle = '#d7dade'; ctx.lineWidth = 1;
+  for(let x=0;x<=COLS;x++){ ctx.beginPath(); ctx.moveTo(x*CELL+.5,0); ctx.lineTo(x*CELL+.5,ROWS*CELL); ctx.stroke(); }
+  for(let y=0;y<=ROWS;y++){ ctx.beginPath(); ctx.moveTo(0,y*CELL+.5); ctx.lineTo(COLS*CELL,y*CELL+.5); ctx.stroke(); }
   if(!gameState) return;
 
-  ctx.fillStyle = '#ffd23f'; ctx.shadowColor = '#ffd23f'; ctx.shadowBlur = 10;
-  ctx.beginPath();
-  ctx.arc(gameState.food.x*CELL+CELL/2, gameState.food.y*CELL+CELL/2, CELL/2-4, 0, Math.PI*2);
-  ctx.fill(); ctx.shadowBlur = 0;
+  const fx=gameState.food.x*CELL, fy=gameState.food.y*CELL;
+  ctx.fillStyle = '#fff2ab'; ctx.fillRect(fx+1,fy+1,CELL-2,CELL-2);
+  ctx.strokeStyle = '#e0c34a'; ctx.strokeRect(fx+1,fy+1,CELL-2,CELL-2);
 
-  drawSnake(ctx, gameState.snakes[1], '#39ff9c', '#0d3d29');
-  drawSnake(ctx, gameState.snakes[2], '#ff3b6b', '#4a0d20');
+  drawSnake(ctx, gameState.snakes[1], activeMatch.p1.color);
+  drawSnake(ctx, gameState.snakes[2], activeMatch.p2.color);
 
   document.getElementById('s1').textContent = gameState.snakes[1].score;
   document.getElementById('s2').textContent = gameState.snakes[2].score;
+  document.getElementById('statusBar').textContent =
+    'Listo   ' + activeMatch.p1.name + ': ' + gameState.snakes[1].score + '   ' + activeMatch.p2.name + ': ' + gameState.snakes[2].score;
 
-  const msg = document.getElementById('msg');
-  const postRow = document.getElementById('postGameRow');
+  const msg = document.getElementById('msg'); const postRow = document.getElementById('postGameRow');
   postRow.innerHTML = '';
   if(gameState.over){
-    if(gameState.winner==='draw'){ msg.textContent='🤝 EMPATE'; msg.style.color='#ffd23f'; }
+    if(gameState.winner==='draw'){ msg.textContent='EMPATE'; msg.style.color='#b3261e'; }
     else{
       const wName = gameState.winner===1 ? activeMatch.p1.name : activeMatch.p2.name;
-      msg.textContent = '🏆 GANÓ ' + wName.toUpperCase();
-      msg.style.color = gameState.winner===1 ? '#39ff9c' : '#ff3b6b';
+      const wColor = gameState.winner===1 ? activeMatch.p1.color : activeMatch.p2.color;
+      msg.textContent = 'GANÓ ' + wName.toUpperCase(); msg.style.color = wColor;
     }
     if(isHost){
       if(gameState.winner==='draw'){
-        const btn = document.createElement('button');
-        btn.textContent = 'Revancha (empate)';
-        btn.onclick = () => hostStartMatch(activeMatch);
-        postRow.appendChild(btn);
+        const btn = document.createElement('button'); btn.textContent='Revancha (empate)';
+        btn.onclick = () => hostStartMatch(activeMatch); postRow.appendChild(btn);
       } else {
-        const btn = document.createElement('button');
-        btn.textContent = 'Volver al cuadro / siguiente partido';
+        const btn = document.createElement('button'); btn.textContent='Volver al cuadro / siguiente partido';
         btn.onclick = () => {
           document.getElementById('gameWrap').style.display = 'none';
           document.getElementById('screen-bracket').classList.remove('hidden');
-          renderBracket();
-          broadcastAll({type:'showBracket', bracket});
+          renderBracket(); pub('showBracket', {bracket});
         };
         postRow.appendChild(btn);
       }
     }
-  } else {
-    msg.textContent = '';
-  }
+  } else { msg.textContent = ''; }
 }
-function drawSnake(ctx, s, color, dim){
+function drawSnake(ctx, s, color){
   s.body.forEach((p,i)=>{
-    ctx.fillStyle = i===0 ? color : dim;
+    ctx.fillStyle = color; ctx.globalAlpha = i===0 ? 1 : 0.55;
     const px=p.x*CELL, py=p.y*CELL;
     ctx.fillRect(px+1,py+1,CELL-2,CELL-2);
-    if(!s.alive){ ctx.globalAlpha=0.35; ctx.fillRect(px+1,py+1,CELL-2,CELL-2); ctx.globalAlpha=1; }
+    ctx.globalAlpha = 1;
+    if(!s.alive){ ctx.globalAlpha=0.3; ctx.fillStyle='#000'; ctx.fillRect(px+1,py+1,CELL-2,CELL-2); ctx.globalAlpha=1; }
   });
 }
 
@@ -699,11 +862,30 @@ window.addEventListener('keydown', (e) => {
     if(activeMatch.p1.id===myPeerId) gameState.snakes[1].pending = dir;
     else if(activeMatch.p2.id===myPeerId) gameState.snakes[2].pending = dir;
   } else {
-    if(activeMatch.p1.id===myPeerId || activeMatch.p2.id===myPeerId){
-      hostConn.send({type:'input', dir});
-    }
+    if(activeMatch.p1.id===myPeerId || activeMatch.p2.id===myPeerId) pub('input', {dir});
   }
 });
+
+/* ========================= CHAT ========================= */
+function renderChat(){
+  const log = document.getElementById('chatLog');
+  if(chatLog.length === 0){ log.innerHTML = '<div class="chatEmpty">Sin comentarios todavía.</div>'; return; }
+  log.innerHTML = chatLog.map(m=>{
+    return '<div class="chatRow"><span class="who" style="color:'+m.color+'">'+escapeHtml(m.name)+'</span><span class="txt">'+escapeHtml(m.text)+'</span></div>';
+  }).join('');
+  log.scrollTop = log.scrollHeight;
+}
+function sendChat(){
+  const input = document.getElementById('chatInput');
+  const text = input.value.trim();
+  if(!text || !channel) return;
+  input.value = '';
+  const entry = {name: myName || '(anfitrión)', color: myColor, text};
+  chatLog.push(entry); renderChat();
+  pub('chat', entry);
+}
+document.getElementById('chatSendBtn').onclick = sendChat;
+document.getElementById('chatInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter') sendChat(); });
 </script>
 </body>
 </html>
