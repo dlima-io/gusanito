@@ -159,6 +159,7 @@
   .chatHeaderCell{ background:var(--header-bg); border-bottom:1px solid var(--border); padding:8px 10px; font-size:11.5px; font-weight:700; color:var(--excel-green-dark); flex-shrink:0;}
   .attentionRow{ padding:8px 10px; border-bottom:1px solid var(--border); flex-shrink:0; }
   .attentionRow button{ width:100%; font-size:11.5px; padding:8px 6px; }
+  #hofModal:not(.hidden){ display:flex; }
   #attentionBanner{
     position:fixed; top:0; left:0; right:0; z-index:200;
     background:#ffd23f; color:#3a2a00; font-weight:800; font-size:15px;
@@ -302,6 +303,11 @@
         <div id="screen-bracket" class="hidden" style="width:100%; display:flex; flex-direction:column; align-items:center;">
           <div id="bracketWrap"><div class="bracket" id="bracketTree"></div></div>
           <p class="hint" id="bracketHint"></p>
+          <div class="panel" style="max-width:380px;">
+            <h2>🏅 Tabla de puntos del torneo</h2>
+            <p class="hint" style="margin-top:0;">Suma la comida agarrada en todos los partidos jugados hasta ahora.</p>
+            <ul class="playerList" id="leaderboardList"></ul>
+          </div>
         </div>
 
         <!-- READY CHECK / COUNTDOWN -->
@@ -321,6 +327,7 @@
             <div style="font-size:44px;">🏆</div>
             <h2 style="font-size:12px; color:var(--text-dim); letter-spacing:2px;">CAMPEÓN DEL TORNEO</h2>
             <div id="championName" style="font-size:26px; font-weight:800; margin:10px 0 18px;"></div>
+            <div id="topScorerLine" style="font-size:12.5px; color:var(--text-dim); margin-bottom:16px;"></div>
             <button id="btnRestartTournament" style="display:none;">Nuevo torneo (cruces al azar)</button>
             <p class="hint" id="championHint"></p>
           </div>
@@ -365,9 +372,21 @@
   </div>
 </div>
 <div class="sheetTabs" id="sheetTabs">
-  <span data-tab="lobby">Lobby</span><span data-tab="bracket">Bracket</span><span data-tab="partida">Partida</span>
+  <span data-tab="lobby">Lobby</span><span data-tab="bracket">Bracket</span><span data-tab="partida">Partida</span><span id="tabHof" style="cursor:pointer;">Salón de la Fama</span>
 </div>
 <div class="statusbar" id="statusBar">Listo</div>
+
+<div id="hofModal" class="hidden" style="position:fixed; inset:0; background:rgba(20,20,20,.45); z-index:300; align-items:center; justify-content:center;">
+  <div class="panel" style="max-width:480px; max-height:82vh; overflow-y:auto; margin:0;">
+    <h2>Salón de la Fama (esta sala)</h2>
+    <p class="hint" style="margin-top:0; text-align:left;">Se acumula mientras esta sala siga abierta, sumando todos los torneos jugados. Si se crea una sala nueva, arranca de cero.</p>
+    <label>👑 Más torneos ganados</label>
+    <ul class="playerList" id="hofChampionsList"></ul>
+    <label>🍏 Más puntos históricos (comida total)</label>
+    <ul class="playerList" id="hofPointsList"></ul>
+    <div class="row" style="margin-top:10px;"><button id="btnCloseHof" class="ghost">Cerrar</button></div>
+  </div>
+</div>
 
 <script>
 /* ========================= CONFIG ========================= */
@@ -390,6 +409,8 @@ let ref = null;                                   // solo el anfitrión: árbitr
 let curFood = null, curScores = {1:0,2:0};        // copia local para dibujar (viene de foodUpdate)
 let remoteSnakes = {1:null, 2:null};              // última posición conocida de cada serpiente (propia o del rival)
 let matchOverInfo = null;                          // {winner} una vez que el anfitrión lo declara
+let totalPoints = {};                               // puntos acumulados de torneo, por jugador: {id:{name,color,points}}
+let hallOfFame = {};                                 // histórico de ESTA sala: {id:{name,color,championships,historicalPoints}}
 let myLocalSnake = null, myTickTimer = null;       // mi propia simulación local, si estoy jugando
 let lastTickWallClock = null;                      // referencia de tiempo real para no perder pasos
 let chatLog = [];
@@ -535,12 +556,23 @@ function handleHostMessage(msg){
     handleAttention(msg.data.from);
   }
 }
+function badgeFor(id){
+  let b = '';
+  const entries = Object.entries(hallOfFame);
+  if(entries.length){
+    const topChamp = entries.reduce((a,c)=> c[1].championships>a[1].championships ? c : a);
+    if(topChamp[1].championships>0 && topChamp[0]===id) b += ' 👑';
+    const topScorer = entries.reduce((a,c)=> c[1].historicalPoints>a[1].historicalPoints ? c : a);
+    if(topScorer[1].historicalPoints>0 && topScorer[0]===id) b += ' 🍏';
+  }
+  return b;
+}
 function renderHostPlayerList(){
   const ul = document.getElementById('hostPlayerList');
   ul.innerHTML = '';
-  Object.values(hostConns).forEach(p=>{
+  Object.entries(hostConns).forEach(([id,p])=>{
     const li = document.createElement('li');
-    li.innerHTML = '<span class="dot" style="background:'+p.color+'"></span>' + escapeHtml(p.name);
+    li.innerHTML = '<span class="dot" style="background:'+p.color+'"></span>' + escapeHtml(p.name) + badgeFor(id);
     ul.appendChild(li);
   });
   document.getElementById('joinedCount').textContent = Object.keys(hostConns).length;
@@ -549,8 +581,8 @@ function updateStartButton(){
   document.getElementById('btnStartTournament').disabled = Object.keys(hostConns).length !== tournamentSize;
 }
 function broadcastLobby(){
-  const players = Object.values(hostConns).map(p=>({name:p.name, color:p.color}));
-  pub('lobby', {players, size: tournamentSize});
+  const players = Object.entries(hostConns).map(([id,p])=>({id, name:p.name, color:p.color}));
+  pub('lobby', {players, size: tournamentSize, hallOfFame});
 }
 
 /* ========================= CLIENT: JOIN (step 1: connect + check room) ========================= */
@@ -603,13 +635,19 @@ function handleClientMessage(msg){
       });
     }
   } else if(msg.name === 'lobby'){
+    if(msg.data.hallOfFame) hallOfFame = msg.data.hallOfFame;
     document.getElementById('clientPlayerList').innerHTML = msg.data.players.map(p=>{
       const mine = p.name===myName ? ' you' : '';
-      return '<li><span class="dot" style="background:'+p.color+'"></span><span class="'+mine+'">'+escapeHtml(p.name)+(p.name===myName?' (vos)':'')+'</span></li>';
+      return '<li><span class="dot" style="background:'+p.color+'"></span><span class="'+mine+'">'+escapeHtml(p.name)+(p.name===myName?' (vos)':'')+badgeFor(p.id)+'</span></li>';
     }).join('');
     show('screen-lobby-client');
+  } else if(msg.name === 'hallOfFame'){
+    hallOfFame = msg.data.hallOfFame;
+    renderHallOfFame();
   } else if(msg.name === 'bracket' || msg.name === 'showBracket'){
-    bracket = msg.data.bracket; renderBracket(); show('screen-bracket');
+    bracket = msg.data.bracket;
+    if(msg.name === 'bracket') totalPoints = {};
+    renderBracket(); renderLeaderboard(); show('screen-bracket');
     document.getElementById('gameWrap').style.display = 'none';
     stopMyLocalTick();
   } else if(msg.name === 'matchPending'){
@@ -630,7 +668,8 @@ function handleClientMessage(msg){
     renderGame();
   } else if(msg.name === 'foodUpdate'){
     curFood = msg.data.food; curScores = msg.data.scores;
-    renderGame();
+    if(msg.data.totals) totalPoints = msg.data.totals;
+    renderGame(); renderLeaderboard();
   } else if(msg.name === 'matchOver'){
     applyMatchOver(msg.data.winner);
   } else if(msg.name === 'chat'){
@@ -650,7 +689,7 @@ function hostBuildAndBroadcastBracket(){
   const entries = Object.entries(hostConns).map(([id,p])=>({id, name:p.name, color:p.color}));
   shuffle(entries);
   bracket = buildBracket(entries, tournamentSize);
-  activeMatch = null; matchOverInfo = null; remoteSnakes = {1:null, 2:null}; stopMyLocalTick();
+  activeMatch = null; matchOverInfo = null; remoteSnakes = {1:null, 2:null}; totalPoints = {}; stopMyLocalTick();
   pub('bracket', {bracket});
   renderBracket(); show('screen-bracket');
 }
@@ -681,7 +720,39 @@ function renderBracket(){
   });
   const hint = document.getElementById('bracketHint');
   hint.innerHTML = isHost ? 'Tocá <b>Jugar</b> en un partido cuando los dos estén listos.' : 'Esperá tu partido, o mirá los demás en vivo.';
+  renderLeaderboard();
 }
+function renderLeaderboard(){
+  const list = document.getElementById('leaderboardList');
+  if(!list) return;
+  const entries = Object.values(totalPoints).sort((a,b)=>b.points-a.points);
+  if(entries.length===0){
+    list.innerHTML = '<li style="font-style:italic; color:var(--text-dim);">Todavía nadie sumó puntos.</li>';
+    return;
+  }
+  const medals = ['🥇','🥈','🥉'];
+  list.innerHTML = entries.map((e,i)=>{
+    const rank = medals[i] || (i+1)+'.';
+    return '<li><span class="dot" style="background:'+e.color+'"></span><span style="flex:1;">'+rank+' '+escapeHtml(e.name)+'</span><b>'+e.points+' pts</b></li>';
+  }).join('');
+}
+function renderHallOfFame(){
+  const champList = document.getElementById('hofChampionsList');
+  const ptsList = document.getElementById('hofPointsList');
+  if(!champList || !ptsList) return;
+  const entries = Object.values(hallOfFame);
+  if(entries.length===0){
+    champList.innerHTML = '<li style="font-style:italic; color:var(--text-dim);">Todavía no se jugó ningún torneo completo.</li>';
+    ptsList.innerHTML = '<li style="font-style:italic; color:var(--text-dim);">Todavía no hay puntos históricos.</li>';
+    return;
+  }
+  const byChamp = [...entries].sort((a,b)=>b.championships-a.championships);
+  champList.innerHTML = byChamp.map(e=>'<li><span class="dot" style="background:'+e.color+'"></span><span style="flex:1;">'+escapeHtml(e.name)+'</span><b>'+e.championships+' 🏆</b></li>').join('');
+  const byPoints = [...entries].sort((a,b)=>b.historicalPoints-a.historicalPoints);
+  ptsList.innerHTML = byPoints.map(e=>'<li><span class="dot" style="background:'+e.color+'"></span><span style="flex:1;">'+escapeHtml(e.name)+'</span><b>'+e.historicalPoints+' pts</b></li>').join('');
+}
+document.getElementById('tabHof').onclick = () => { renderHallOfFame(); document.getElementById('hofModal').classList.remove('hidden'); };
+document.getElementById('btnCloseHof').onclick = () => { document.getElementById('hofModal').classList.add('hidden'); };
 function renderMatchCard(match){
   const div = document.createElement('div');
   div.className = 'match' + (activeMatch && activeMatch.id===match.id ? ' active' : '');
@@ -701,7 +772,7 @@ function slotEl(match, key){
   const p = match[key]; const el = document.createElement('div');
   if(!p){ el.className='slot tbd'; el.textContent='Por definir'; return el; }
   el.className = 'slot' + (match.winner && match.winner.id===p.id ? ' win':'');
-  el.innerHTML = '<span class="dot" style="background:'+p.color+'"></span><span>'+escapeHtml(p.name)+(p.id==='HOST'?' (host)':'')+'</span>';
+  el.innerHTML = '<span class="dot" style="background:'+p.color+'"></span><span>'+escapeHtml(p.name)+(p.id==='HOST'?' (host)':'')+badgeFor(p.id)+'</span>';
   return el;
 }
 
@@ -896,9 +967,13 @@ function hostRefereeCheck(role, report){
     }
     if(report.head.x===ref.food.x && report.head.y===ref.food.y){
       ref.scores[role]++;
+      const scorer = role===1 ? activeMatch.p1 : activeMatch.p2;
+      if(!totalPoints[scorer.id]) totalPoints[scorer.id] = {name: scorer.name, color: scorer.color, points: 0};
+      totalPoints[scorer.id].points++;
       ref.food = spawnFood({1:{body:remoteSnakes[1]?remoteSnakes[1].body:ROLE_START[1].body}, 2:{body:remoteSnakes[2]?remoteSnakes[2].body:ROLE_START[2].body}});
-      pub('foodUpdate', {food: ref.food, scores: ref.scores});
+      pub('foodUpdate', {food: ref.food, scores: ref.scores, totals: totalPoints});
       curFood = ref.food; curScores = {...ref.scores};
+      renderLeaderboard();
     }
   }
   if(deadNow){
@@ -994,8 +1069,20 @@ function isFinalMatch(match){
   return bracket.rounds[bracket.rounds.length-1].some(m=>m.id===match.id);
 }
 function hostShowChampion(winnerEntry){
+  foldTournamentIntoHallOfFame(winnerEntry);
   pub('champion', {winner: winnerEntry});
   showChampionScreen(winnerEntry, true);
+}
+function foldTournamentIntoHallOfFame(winnerEntry){
+  Object.entries(totalPoints).forEach(([id,p])=>{
+    if(!hallOfFame[id]) hallOfFame[id] = {name:p.name, color:p.color, championships:0, historicalPoints:0};
+    hallOfFame[id].name = p.name; hallOfFame[id].color = p.color;
+    hallOfFame[id].historicalPoints += p.points;
+  });
+  if(!hallOfFame[winnerEntry.id]) hallOfFame[winnerEntry.id] = {name:winnerEntry.name, color:winnerEntry.color, championships:0, historicalPoints:0};
+  hallOfFame[winnerEntry.id].championships++;
+  pub('hallOfFame', {hallOfFame});
+  renderHallOfFame();
 }
 function showChampionScreen(winnerEntry, canRestart){
   document.getElementById('gameWrap').style.display = 'none';
@@ -1004,6 +1091,11 @@ function showChampionScreen(winnerEntry, canRestart){
   document.getElementById('screen-ready').classList.add('hidden');
   document.getElementById('championName').textContent = winnerEntry.name;
   document.getElementById('championName').style.color = winnerEntry.color;
+  const topScorerEl = document.getElementById('topScorerLine');
+  const entries = Object.values(totalPoints).sort((a,b)=>b.points-a.points);
+  topScorerEl.textContent = (entries.length && entries[0].points>0)
+    ? '🏅 Máximo anotador del torneo: ' + entries[0].name + ' (' + entries[0].points + ' pts)'
+    : '';
   document.getElementById('btnRestartTournament').style.display = canRestart ? 'inline-block' : 'none';
   document.getElementById('championHint').textContent = canRestart ? '' : 'Esperando a que el anfitrión arme un nuevo torneo...';
   document.getElementById('screen-champion').classList.remove('hidden');
