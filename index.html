@@ -157,6 +157,16 @@
 
   /* chat sidebar (styled like a sheet column) */
   .chatHeaderCell{ background:var(--header-bg); border-bottom:1px solid var(--border); padding:8px 10px; font-size:11.5px; font-weight:700; color:var(--excel-green-dark); flex-shrink:0;}
+  .attentionRow{ padding:8px 10px; border-bottom:1px solid var(--border); flex-shrink:0; }
+  .attentionRow button{ width:100%; font-size:11.5px; padding:8px 6px; }
+  #attentionBanner{
+    position:fixed; top:0; left:0; right:0; z-index:200;
+    background:#ffd23f; color:#3a2a00; font-weight:800; font-size:15px;
+    text-align:center; padding:14px; box-shadow:0 2px 10px rgba(0,0,0,.25);
+    transform:translateY(-100%); transition:transform .25s ease-out;
+  }
+  #attentionBanner.show{ transform:translateY(0); animation:attnPulse .6s ease-in-out 3; }
+  @keyframes attnPulse{ 0%,100%{ background:#ffd23f; } 50%{ background:#ff9f1c; } }
   .chatLog{ flex:1; min-height:0; overflow-y:auto; font-size:12px; }
   .chatRow{ padding:7px 10px; border-bottom:1px solid var(--grid-line); }
   .chatRow:nth-child(even){ background:#fafbfb; }
@@ -337,13 +347,16 @@
           </div>
         </div>
 
-        <div class="footer">.</div>
+        <div class="footer">Conexión en tiempo real vía Ably · funciona desde cualquier red</div>
       </div>
     </div>
   </div>
 
   <div class="chatCol">
     <div class="chatHeaderCell">Comentarios</div>
+    <div class="attentionRow">
+      <button id="btnAttention" class="secondary">🔔 Llamar la atención</button>
+    </div>
     <div class="chatLog" id="chatLog"><div class="chatEmpty">Sin comentarios todavía.</div></div>
     <div class="chatInputCell">
       <input type="text" id="chatInput" maxlength="200" placeholder="Escribí y Enter...">
@@ -518,6 +531,8 @@ function handleHostMessage(msg){
     chatLog.push(msg.data); renderChat();
   } else if(msg.name === 'readyUp'){
     hostMarkReady(id);
+  } else if(msg.name === 'attention'){
+    handleAttention(msg.data.from);
   }
 }
 function renderHostPlayerList(){
@@ -620,6 +635,8 @@ function handleClientMessage(msg){
     applyMatchOver(msg.data.winner);
   } else if(msg.name === 'chat'){
     chatLog.push(msg.data); renderChat();
+  } else if(msg.name === 'attention'){
+    handleAttention(msg.data.from);
   }
 }
 
@@ -1036,6 +1053,80 @@ function sendChat(){
 }
 document.getElementById('chatSendBtn').onclick = sendChat;
 document.getElementById('chatInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter') sendChat(); });
+
+/* ========================= LLAMAR LA ATENCIÓN ========================= */
+function ensureNotificationPermission(){
+  if('Notification' in window && Notification.permission === 'default'){
+    try{ Notification.requestPermission(); }catch(e){}
+  }
+}
+document.getElementById('btnImReady').addEventListener('click', ensureNotificationPermission);
+
+document.getElementById('btnAttention').onclick = () => {
+  if(!channel) return;
+  ensureNotificationPermission();
+  const from = myName || (isHost ? 'El anfitrión' : 'Alguien');
+  pub('attention', {from});
+  const btn = document.getElementById('btnAttention');
+  const original = btn.textContent;
+  btn.textContent = 'Aviso enviado ✔';
+  setTimeout(()=>{ btn.textContent = original; }, 1500);
+};
+
+function handleAttention(fromLabel){
+  // 1) sonido corto
+  try{
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const o = ctx.createOscillator(); const g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.frequency.value = 880; g.gain.value = 0.15;
+    o.start(); setTimeout(()=>{ o.stop(); ctx.close(); }, 300);
+  }catch(e){}
+  // 2) notificación del sistema operativo (aparece por encima de otras apps, si hay permiso)
+  if('Notification' in window && Notification.permission === 'granted'){
+    try{
+      const n = new Notification('🔔 Gusanito Torneo', { body: fromLabel + ' está llamando tu atención.' });
+      n.onclick = () => { window.focus(); n.close(); };
+    }catch(e){}
+  }
+  // 3) título de la pestaña parpadeando hasta que vuelvan a mirarla
+  flashTitleUntilVisible();
+  // 4) cartel bien visible en la propia página
+  showAttentionBanner(fromLabel);
+}
+
+let titleFlashTimer = null;
+const originalPageTitle = document.title;
+function flashTitleUntilVisible(){
+  if(titleFlashTimer) return;
+  let on = false;
+  titleFlashTimer = setInterval(()=>{
+    document.title = on ? originalPageTitle : '🔴 ¡ATENCIÓN! 🔴';
+    on = !on;
+  }, 700);
+  const stop = () => {
+    if(!document.hidden){
+      clearInterval(titleFlashTimer); titleFlashTimer = null; document.title = originalPageTitle;
+      document.removeEventListener('visibilitychange', stop);
+    }
+  };
+  document.addEventListener('visibilitychange', stop);
+}
+
+function showAttentionBanner(fromLabel){
+  let b = document.getElementById('attentionBanner');
+  if(!b){
+    b = document.createElement('div');
+    b.id = 'attentionBanner';
+    document.body.appendChild(b);
+  }
+  b.textContent = '🔔 ' + fromLabel + ' te está llamando';
+  b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  clearTimeout(b._hideTimer);
+  b._hideTimer = setTimeout(()=> b.classList.remove('show'), 4000);
+}
+
 </script>
 </body>
 </html>
