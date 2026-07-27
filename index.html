@@ -403,7 +403,7 @@ const ABLY_API_KEY = 'QDRFNA.SAlXig:FwfbfAxaIhh12U1XMgV1lNPyGCet3f91HU5g1U9UOlM'
 // Pegá acá la URL que te da Google al "Implementar" el Apps Script (termina en /exec).
 // Si la dejás vacía, el Salón de la Fama funciona igual que antes: solo en memoria,
 // mientras la sala esté abierta.
-const SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbxnn38VFMsDMKVdIoqpX6gDHORKSeOththq2sMvdQ6MN6TzLUvKw9L6j9nSEnxc2Mk3/exec';
+const SHEET_API_URL = '';
 
 /* ========================= STATE ========================= */
 let ably=null, channel=null;
@@ -411,16 +411,17 @@ let isHost=false, myId=null, myName='', myColor=PALETTE[0].hex;
 let hostConns = {};        // host only: {clientId:{name,color}}
 let tournamentSize = 4;
 let bracket = null, activeMatch = null;
-let ref = null;                                   // solo el anfitrión: árbitro {food, scores, over}
-let curFood = null, curScores = {1:0,2:0};        // copia local para dibujar (viene de foodUpdate)
-let remoteSnakes = {1:null, 2:null};              // última posición conocida de cada serpiente (propia o del rival)
-let matchOverInfo = null;                          // {winner} una vez que el anfitrión lo declara
+let gameState = null;        // ÚNICA verdad oficial del partido (la arma y transmite el anfitrión, todos la reciben igual)
+let hostTickTimer = null;    // solo el anfitrión: el reloj que hace avanzar gameState
+let lastTickWallClock = null;// referencia de tiempo real para que el anfitrión no pierda velocidad
+let predictedState = null;   // SOLO para quien está jugando y no es el anfitrión: gameState + exactamente
+                              // 1 paso predicho hacia adelante, recalculado de cero cada vez (nunca se
+                              // encadena una predicción sobre otra, así es imposible que retroceda).
+                              // El resultado oficial (quién ganó) SIEMPRE se lee de gameState, nunca de acá.
 let totalPoints = {};                               // puntos acumulados de torneo, por jugador: {id:{name,color,points}}
 let hallOfFame = {};                                 // histórico de ESTA sala: {name:{name,color,championships,historicalPoints}}
 let reigningChampionName = null;                     // ganó el ÚLTIMO torneo jugado
 let reigningScorerName = null;                       // sumó más puntos en el ÚLTIMO torneo jugado
-let myLocalSnake = null, myTickTimer = null;       // mi propia simulación local, si estoy jugando
-let lastTickWallClock = null;                      // referencia de tiempo real para no perder pasos
 let chatLog = [];
 let pendingCode = '';      // room code being joined (join flow, step1->step2)
 let readyState = {};       // host: {clientId: true}
@@ -551,12 +552,10 @@ function handleHostMessage(msg){
     if(Object.values(hostConns).some(p=>p.color===msg.data.color)){ pub('colorTaken', {targetId:id}); return; }
     hostConns[id] = { name: msg.data.name, color: msg.data.color };
     renderHostPlayerList(); updateStartButton(); broadcastLobby();
-  } else if(msg.name === 'snakeMove'){
-    if(!activeMatch || !ref || ref.over) return;
-    if(id !== activeMatch.p1.id && id !== activeMatch.p2.id) return;
-    remoteSnakes[msg.data.role] = msg.data;
-    renderGame();
-    hostRefereeCheck(msg.data.role, msg.data);
+  } else if(msg.name === 'input'){
+    if(!activeMatch || !gameState || gameState.over) return;
+    if(id === activeMatch.p1.id) gameState.snakes[1].pending = msg.data.dir;
+    else if(id === activeMatch.p2.id) gameState.snakes[2].pending = msg.data.dir;
   } else if(msg.name === 'chat'){
     chatLog.push(msg.data); renderChat();
   } else if(msg.name === 'readyUp'){
@@ -664,7 +663,7 @@ function handleClientMessage(msg){
     if(msg.name === 'bracket') totalPoints = {};
     renderBracket(); renderLeaderboard(); show('screen-bracket');
     document.getElementById('gameWrap').style.display = 'none';
-    stopMyLocalTick();
+    stopMyPrediction();
   } else if(msg.name === 'matchPending'){
     activeMatch = msg.data.match;
     readyDisplay = {p1:false, p2:false};
@@ -677,16 +676,15 @@ function handleClientMessage(msg){
   } else if(msg.name === 'champion'){
     showChampionScreen(msg.data.winner, false);
   } else if(msg.name === 'matchStart'){
-    beginLocalMatchView(msg.data.match, msg.data.food);
-  } else if(msg.name === 'snakeMove'){
-    remoteSnakes[msg.data.role] = msg.data;
+    activeMatch = msg.data.match;
+    beginLocalMatchView(activeMatch);
+  } else if(msg.name === 'state'){
+    gameState = msg.data.state;
+    recomputePrediction();
     renderGame();
-  } else if(msg.name === 'foodUpdate'){
-    curFood = msg.data.food; curScores = msg.data.scores;
-    if(msg.data.totals) totalPoints = msg.data.totals;
-    renderGame(); renderLeaderboard();
-  } else if(msg.name === 'matchOver'){
-    applyMatchOver(msg.data.winner);
+  } else if(msg.name === 'totals'){
+    totalPoints = msg.data.totals;
+    renderLeaderboard();
   } else if(msg.name === 'chat'){
     chatLog.push(msg.data); renderChat();
   } else if(msg.name === 'attention'){
@@ -704,7 +702,8 @@ function hostBuildAndBroadcastBracket(){
   const entries = Object.entries(hostConns).map(([id,p])=>({id, name:p.name, color:p.color}));
   shuffle(entries);
   bracket = buildBracket(entries, tournamentSize);
-  activeMatch = null; matchOverInfo = null; remoteSnakes = {1:null, 2:null}; totalPoints = {}; stopMyLocalTick();
+  activeMatch = null; gameState = null; totalPoints = {}; stopMyPrediction();
+  if(hostTickTimer){ clearInterval(hostTickTimer); hostTickTimer = null; }
   pub('bracket', {bracket});
   renderBracket(); show('screen-bracket');
 }
@@ -814,7 +813,7 @@ function startReadyScreen(){
   document.getElementById('screen-bracket').classList.add('hidden');
   document.getElementById('gameWrap').style.display = 'none';
   document.getElementById('readyCountdown').textContent = '';
-  stopMyLocalTick();
+  stopMyPrediction();
   renderReadyRow();
   show('screen-ready');
   const myPeerId = isHost ? 'HOST' : myId;
@@ -872,7 +871,7 @@ const ROLE_START = {
 };
 function freshRoleSnake(role){
   const s = ROLE_START[role];
-  return { body: s.body.map(p=>({...p})), dir: s.dir, pending: s.dir, alive: true, head: {...s.body[0]} };
+  return { body: s.body.map(p=>({...p})), dir: s.dir, pending: s.dir, alive: true, score: 0 };
 }
 function spawnFood(snakes){
   const occ = new Set(); Object.values(snakes).forEach(s=>s.body.forEach(p=>occ.add(p.x+','+p.y)));
@@ -888,34 +887,34 @@ function myRoleNum(){
   if(activeMatch.p2.id===id) return 2;
   return 0;
 }
+function freshGameState(){
+  return {
+    snakes: { 1: freshRoleSnake(1), 2: freshRoleSnake(2) },
+    food: spawnFood({1:{body:ROLE_START[1].body}, 2:{body:ROLE_START[2].body}}),
+    over: false, winner: null
+  };
+}
 
+/* ===== EL ANFITRIÓN es la ÚNICA fuente de verdad del partido ===== */
 function hostBeginMatch(match){
   activeMatch = match;
-  const initialFood = spawnFood({1:{body:ROLE_START[1].body}, 2:{body:ROLE_START[2].body}});
-  ref = { food: initialFood, scores:{1:0,2:0}, over:false };
-  pub('matchStart', {match, food: initialFood});
-  beginLocalMatchView(match, initialFood);
+  gameState = freshGameState();
+  pub('matchStart', {match});
+  pub('state', {state: gameState});
+  beginLocalMatchView(match);
+  if(hostTickTimer) clearInterval(hostTickTimer);
+  lastTickWallClock = Date.now();
+  hostTickTimer = setInterval(hostTick, TICK_MS);
 }
-function beginLocalMatchView(match, food){
+function beginLocalMatchView(match){
   activeMatch = match;
-  curFood = food; curScores = {1:0,2:0}; matchOverInfo = null;
-  remoteSnakes = { 1: freshRoleSnake(1), 2: freshRoleSnake(2) };
+  stopMyPrediction();
   document.getElementById('screen-ready').classList.add('hidden');
   document.getElementById('screen-bracket').classList.add('hidden');
   document.getElementById('gameWrap').style.display = 'flex';
   document.getElementById('gameOverlay').classList.add('hidden');
-  setActiveSheetTab('partida'); renderRoleBadge(); renderScoreDots(); renderGame();
-  stopMyLocalTick();
-  const role = myRoleNum();
-  if(role > 0){
-    myLocalSnake = freshRoleSnake(role);
-    lastTickWallClock = Date.now();
-    myTickTimer = setInterval(localSnakeTick, TICK_MS);
-  }
-}
-function stopMyLocalTick(){
-  if(myTickTimer) clearInterval(myTickTimer);
-  myTickTimer = null; myLocalSnake = null; lastTickWallClock = null;
+  setActiveSheetTab('partida'); renderRoleBadge(); renderScoreDots();
+  if(gameState) renderGame();
 }
 function renderScoreDots(){
   document.getElementById('scoreDot1').style.background = activeMatch.p1.color;
@@ -931,94 +930,75 @@ function renderRoleBadge(){
     : '<div class="role-badge spectating">MIRANDO EN VIVO</div>';
 }
 
-// Tick local: SOLO mueve mi propia serpiente. La pared y mi propio cuerpo los
-// reviso yo mismo (no dependen de nadie más). Los choques CONTRA el rival los
-// resuelve el anfitrión, para que el resultado nunca quede contradictorio.
-//
-// El temporizador del navegador (setInterval) no siempre llama exactamente
-// cada TICK_MS — si se retrasa un poco (carga del equipo, pestaña ocupada,
-// etc.), en vez de perder ese paso, se recupera avanzando varios pasos de
-// una vez para que la velocidad real coincida con el tiempo real transcurrido.
-function localSnakeTick(){
-  if(!myLocalSnake || !myLocalSnake.alive || matchOverInfo){ lastTickWallClock = null; return; }
+// Un solo paso de simulación oficial (mueve las DOS serpientes, decide comida
+// y choques). Es una función "pura": solo el anfitrión la ejecuta de verdad.
+function advanceGame(state){
+  const s1 = state.snakes[1], s2 = state.snakes[2];
+  if(!opposite(s1.dir, s1.pending)) s1.dir = s1.pending;
+  if(!opposite(s2.dir, s2.pending)) s2.dir = s2.pending;
+  const moves = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
+  const newHead = s => ({x:s.body[0].x+moves[s.dir].x, y:s.body[0].y+moves[s.dir].y});
+  const h1 = newHead(s1), h2 = newHead(s2);
+  const dies = (h, otherBody, ownBody) => {
+    if(h.x<0||h.x>=COLS||h.y<0||h.y>=ROWS) return true;
+    if(ownBody.some(p=>p.x===h.x&&p.y===h.y)) return true;
+    if(otherBody.some(p=>p.x===h.x&&p.y===h.y)) return true;
+    return false;
+  };
+  const s1Grows = h1.x===state.food.x && h1.y===state.food.y;
+  const s2Grows = h2.x===state.food.x && h2.y===state.food.y;
+  const bodyForCheck = (s,g) => g ? s.body : s.body.slice(0,-1);
+  let s1Dead = s1.alive && dies(h1, bodyForCheck(s2,s2Grows), bodyForCheck(s1,s1Grows));
+  let s2Dead = s2.alive && dies(h2, bodyForCheck(s1,s1Grows), bodyForCheck(s2,s2Grows));
+  if(h1.x===h2.x && h1.y===h2.y){ s1Dead=true; s2Dead=true; }
+  if(s1.alive){ if(s1Dead) s1.alive=false; else { s1.body.unshift(h1); if(s1Grows) s1.score++; else s1.body.pop(); } }
+  if(s2.alive){ if(s2Dead) s2.alive=false; else { s2.body.unshift(h2); if(s2Grows) s2.score++; else s2.body.pop(); } }
+  if(s1Grows || s2Grows){
+    state.food = spawnFood({1:s1,2:s2});
+    if(isHost) attributeTournamentPoints(s1Grows, s2Grows);
+  }
+  if(!s1.alive || !s2.alive){
+    state.over = true;
+    state.winner = (!s1.alive && !s2.alive) ? 'draw' : (!s1.alive ? 2 : 1);
+  }
+}
+function attributeTournamentPoints(s1Grows, s2Grows){
+  if(!activeMatch) return;
+  if(s1Grows){
+    const p = activeMatch.p1;
+    if(!totalPoints[p.id]) totalPoints[p.id] = {name:p.name, color:p.color, points:0};
+    totalPoints[p.id].points++;
+  }
+  if(s2Grows){
+    const p = activeMatch.p2;
+    if(!totalPoints[p.id]) totalPoints[p.id] = {name:p.name, color:p.color, points:0};
+    totalPoints[p.id].points++;
+  }
+  pub('totals', {totals: totalPoints});
+  renderLeaderboard();
+}
+
+// El reloj del anfitrión: si por carga/red se retrasa, recupera los pasos
+// perdidos para que la velocidad real no cambie (mismo mecanismo ya probado).
+function hostTick(){
+  if(!gameState || gameState.over) return;
   const now = Date.now();
   if(lastTickWallClock === null) lastTickWallClock = now;
   let steps = Math.floor((now - lastTickWallClock) / TICK_MS);
   if(steps < 1) steps = 1;
-  if(steps > 5) steps = 5; // tope de seguridad (evita saltos gigantes tras una pausa muy larga)
+  if(steps > 5) steps = 5;
   lastTickWallClock += steps * TICK_MS;
   for(let i=0; i<steps; i++){
-    stepOnce();
-    if(!myLocalSnake || !myLocalSnake.alive) break;
+    advanceGame(gameState);
+    if(gameState.over) break;
   }
-}
-function stepOnce(){
-  const role = myRoleNum();
-  if(!opposite(myLocalSnake.dir, myLocalSnake.pending)) myLocalSnake.dir = myLocalSnake.pending;
-  const moves = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
-  const head = { x: myLocalSnake.body[0].x + moves[myLocalSnake.dir].x, y: myLocalSnake.body[0].y + moves[myLocalSnake.dir].y };
-  let dead = head.x<0 || head.x>=COLS || head.y<0 || head.y>=ROWS;
-  const grew = !dead && curFood && head.x===curFood.x && head.y===curFood.y;
-  const ownCheck = grew ? myLocalSnake.body : myLocalSnake.body.slice(0,-1);
-  if(!dead && ownCheck.some(p=>p.x===head.x && p.y===head.y)) dead = true;
-  if(!dead){
-    myLocalSnake.body.unshift(head);
-    if(!grew) myLocalSnake.body.pop();
-    myLocalSnake.head = head;
-  } else {
-    myLocalSnake.alive = false;
-  }
-  const aliveAfterThisTick = myLocalSnake.alive;
-  const report = { role, head: myLocalSnake.head, body: myLocalSnake.body, dir: myLocalSnake.dir, alive: aliveAfterThisTick };
-  remoteSnakes[role] = report;
   renderGame();
-  pub('snakeMove', report);
-  if(isHost) hostRefereeCheck(role, report);
-  if(!aliveAfterThisTick && myTickTimer){ clearInterval(myTickTimer); myTickTimer = null; }
+  pub('state', {state: gameState});
+  if(gameState.over){ clearInterval(hostTickTimer); hostTickTimer = null; finishMatch(); }
 }
-
-// ---- Árbitro (solo corre en la máquina del anfitrión) ----
-function hostRefereeCheck(role, report){
-  if(!ref || ref.over) return;
-  const other = 3 - role;
-  let deadNow = !report.alive;
-  if(!deadNow){
-    const opp = remoteSnakes[other];
-    if(opp && opp.alive){
-      if(opp.body.some(p=>p.x===report.head.x && p.y===report.head.y)) deadNow = true;
-      if(opp.head && opp.head.x===report.head.x && opp.head.y===report.head.y){
-        deadNow = true;
-        opp.alive = false;
-      }
-    }
-    if(report.head.x===ref.food.x && report.head.y===ref.food.y){
-      ref.scores[role]++;
-      const scorer = role===1 ? activeMatch.p1 : activeMatch.p2;
-      if(!totalPoints[scorer.id]) totalPoints[scorer.id] = {name: scorer.name, color: scorer.color, points: 0};
-      totalPoints[scorer.id].points++;
-      ref.food = spawnFood({1:{body:remoteSnakes[1]?remoteSnakes[1].body:ROLE_START[1].body}, 2:{body:remoteSnakes[2]?remoteSnakes[2].body:ROLE_START[2].body}});
-      pub('foodUpdate', {food: ref.food, scores: ref.scores, totals: totalPoints});
-      curFood = ref.food; curScores = {...ref.scores};
-      renderLeaderboard();
-    }
-  }
-  if(deadNow){
-    const otherDead = !(remoteSnakes[other] && remoteSnakes[other].alive);
-    ref.over = true;
-    const winner = otherDead ? 'draw' : other;
-    pub('matchOver', {winner});
-    applyMatchOver(winner);
-  }
-}
-function applyMatchOver(winner){
-  stopMyLocalTick();
-  matchOverInfo = { winner };
-  if(isHost) hostFinishMatch(winner);
-  renderGame();
-}
-function hostFinishMatch(winner){
-  if(winner === 'draw') return;
-  const winnerEntry = winner === 1 ? activeMatch.p1 : activeMatch.p2;
+function finishMatch(){
+  if(gameState.winner === 'draw') return;
+  const winnerEntry = gameState.winner === 1 ? activeMatch.p1 : activeMatch.p2;
   activeMatch.winner = winnerEntry; activeMatch.played = true;
   advanceWinner(activeMatch, winnerEntry);
 }
@@ -1035,35 +1015,68 @@ function advanceWinner(match, winnerEntry){
   }
 }
 
-/* ========================= GAME RENDER ========================= */
+/* ===== PREDICCIÓN PROPIA (solo quien juega y no es el anfitrión) =====
+   Mueve SOLO mi propia serpiente, y SOLO 1 paso hacia adelante, recalculado
+   de cero cada vez a partir del último gameState real (nunca se encadena
+   una predicción sobre otra predicción anterior). Con esto es matemáticamente
+   imposible que la serpiente retroceda: siempre parte del mismo punto de
+   referencia real, así que en el peor caso se "recalcula igual", nunca "para
+   atrás". El rival se dibuja siempre tal cual lo manda el anfitrión, nunca
+   se lo predice. El resultado oficial (quién ganó) siempre sale de gameState. */
+function predictOwnStep(state, role){
+  const s = state.snakes[role];
+  if(!s.alive) return;
+  if(!opposite(s.dir, s.pending)) s.dir = s.pending;
+  const moves = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
+  const head = { x: s.body[0].x+moves[s.dir].x, y: s.body[0].y+moves[s.dir].y };
+  let dead = head.x<0||head.x>=COLS||head.y<0||head.y>=ROWS;
+  const grew = !dead && state.food && head.x===state.food.x && head.y===state.food.y;
+  const ownCheck = grew ? s.body : s.body.slice(0,-1);
+  if(!dead && ownCheck.some(p=>p.x===head.x&&p.y===head.y)) dead = true;
+  if(!dead){ s.body.unshift(head); if(!grew) s.body.pop(); } else { s.alive = false; }
+}
+function recomputePrediction(){
+  const role = myRoleNum();
+  if(isHost || role===0 || !gameState || gameState.over){ predictedState = null; return; }
+  predictedState = JSON.parse(JSON.stringify(gameState));
+  predictOwnStep(predictedState, role);
+}
+function stopMyPrediction(){
+  predictedState = null;
+}
+
+/* ========================= GAME RENDER =========================
+   El dibujo usa mi predicción (si estoy jugando) para que se sienta
+   instantánea, PERO el resultado oficial (quién ganó, empate, botones
+   de continuar) SIEMPRE se lee de gameState — la única fuente real —
+   nunca de la predicción. Así todos coinciden siempre en el resultado. */
 function renderGame(){
   const ctx = document.getElementById('board').getContext('2d');
   ctx.clearRect(0,0,600,400);
   ctx.strokeStyle = '#d7dade'; ctx.lineWidth = 1;
   for(let x=0;x<=COLS;x++){ ctx.beginPath(); ctx.moveTo(x*CELL+.5,0); ctx.lineTo(x*CELL+.5,ROWS*CELL); ctx.stroke(); }
   for(let y=0;y<=ROWS;y++){ ctx.beginPath(); ctx.moveTo(0,y*CELL+.5); ctx.lineTo(COLS*CELL,y*CELL+.5); ctx.stroke(); }
-  if(!activeMatch || !remoteSnakes[1] || !remoteSnakes[2]) return;
+  if(!gameState || !activeMatch) return;
+  const displayState = (!isHost && predictedState) ? predictedState : gameState;
 
-  if(curFood){
-    const fx=curFood.x*CELL, fy=curFood.y*CELL;
-    ctx.fillStyle = '#fff2ab'; ctx.fillRect(fx+1,fy+1,CELL-2,CELL-2);
-    ctx.strokeStyle = '#e0c34a'; ctx.strokeRect(fx+1,fy+1,CELL-2,CELL-2);
-  }
+  const fx=displayState.food.x*CELL, fy=displayState.food.y*CELL;
+  ctx.fillStyle = '#fff2ab'; ctx.fillRect(fx+1,fy+1,CELL-2,CELL-2);
+  ctx.strokeStyle = '#e0c34a'; ctx.strokeRect(fx+1,fy+1,CELL-2,CELL-2);
 
-  drawSnake(ctx, remoteSnakes[1], activeMatch.p1.color);
-  drawSnake(ctx, remoteSnakes[2], activeMatch.p2.color);
+  drawSnake(ctx, displayState.snakes[1], activeMatch.p1.color);
+  drawSnake(ctx, displayState.snakes[2], activeMatch.p2.color);
 
-  document.getElementById('s1').textContent = curScores[1];
-  document.getElementById('s2').textContent = curScores[2];
+  document.getElementById('s1').textContent = gameState.snakes[1].score;
+  document.getElementById('s2').textContent = gameState.snakes[2].score;
   document.getElementById('statusBar').textContent =
-    'Listo   ' + activeMatch.p1.name + ': ' + curScores[1] + '   ' + activeMatch.p2.name + ': ' + curScores[2];
+    'Listo   ' + activeMatch.p1.name + ': ' + gameState.snakes[1].score + '   ' + activeMatch.p2.name + ': ' + gameState.snakes[2].score;
 
   const msg = document.getElementById('msg'); const postRow = document.getElementById('postGameRow');
   const overlay = document.getElementById('gameOverlay');
   postRow.innerHTML = '';
-  if(matchOverInfo){
+  if(gameState.over){
     overlay.classList.remove('hidden');
-    const winner = matchOverInfo.winner;
+    const winner = gameState.winner;
     if(winner==='draw'){ msg.textContent='EMPATE'; msg.style.color='#b3261e'; }
     else{
       const wName = winner===1 ? activeMatch.p1.name : activeMatch.p2.name;
@@ -1144,7 +1157,8 @@ function foldTournamentIntoHallOfFame(winnerEntry){
 }
 function showChampionScreen(winnerEntry, canRestart){
   document.getElementById('gameWrap').style.display = 'none';
-  stopMyLocalTick();
+  stopMyPrediction();
+  if(hostTickTimer){ clearInterval(hostTickTimer); hostTickTimer = null; }
   document.getElementById('screen-bracket').classList.add('hidden');
   document.getElementById('screen-ready').classList.add('hidden');
   document.getElementById('championName').textContent = winnerEntry.name;
@@ -1169,17 +1183,27 @@ function drawSnake(ctx, s, color){
   });
 }
 
-/* ========================= INPUT ========================= */
-// Cada jugador controla su propia serpiente localmente: apretar una flecha
-// la mueve ya mismo en tu pantalla, sin esperar respuesta de nadie.
+/* ========================= INPUT =========================
+   Si sos el anfitrión, tu tecla se aplica directo (vos ya sos la verdad
+   oficial). Si no, se predice al instante en tu pantalla Y se manda al
+   anfitrión para que quede en el resultado oficial de todos. */
 const keyMap = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', w:'up', s:'down', a:'left', d:'right' };
 window.addEventListener('keydown', (e) => {
   const tag = document.activeElement && document.activeElement.tagName;
   if(tag === 'INPUT' || tag === 'TEXTAREA') return;
   const dir = keyMap[e.key];
-  if(!dir || !myLocalSnake || matchOverInfo) return;
+  if(!dir || !activeMatch || !gameState || gameState.over) return;
   e.preventDefault();
-  myLocalSnake.pending = dir;
+  const role = myRoleNum();
+  if(role === 0) return;
+  if(isHost){
+    gameState.snakes[role].pending = dir;
+  } else {
+    gameState.snakes[role].pending = dir; // referencia para el próximo estado real que llegue
+    recomputePrediction();
+    renderGame();
+    pub('input', {dir});
+  }
 });
 
 
